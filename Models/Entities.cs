@@ -2,7 +2,7 @@ namespace MiniNotify.Models;
 
 public interface IOrgOwned { Guid OrgId { get; set; } }
 
-public enum Channel { Email = 0, Sms = 1, Zalo = 2, Push = 3 }
+public enum Channel { Email = 0, Sms = 1, Zalo = 2, Push = 3, Webhook = 4 }
 public enum NotiStatus { Queued = 0, Sent = 1, Delivered = 2, Failed = 3 }
 
 public class Org
@@ -43,6 +43,7 @@ public class Notification : IOrgOwned
     public string? ResultCode { get; set; }
     public string? Error { get; set; }
     public int RetryCount { get; set; }
+    public string RetryLogsJson { get; set; } = "[]";
     public DateTime? SentAt { get; set; }
     public DateTime? DeliveredAt { get; set; }
     public DateTime CreatedAt { get; set; } = DateTime.UtcNow;

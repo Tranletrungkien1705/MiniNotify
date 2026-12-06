@@ -97,4 +97,34 @@ public class NotifyServiceTests
             Assert.True(d.ByChannel.ContainsKey(Channel.Email));
         }
     }
+
+    [Fact]
+    public async Task Webhook_BlocksSsrfPrivateUrls_And_AllowsPublicHttps()
+    {
+        var (db, svc, conn) = NewSvc(); using (conn)
+        {
+            var rLocal = await svc.SendDirectAsync(Channel.Webhook, "http://127.0.0.1:8080/hook", "ev", "{\"ok\":1}");
+            Assert.False(rLocal.ok);
+            var rMeta = await svc.SendDirectAsync(Channel.Webhook, "http://169.254.169.254/latest/meta-data", "ev", "{}");
+            Assert.False(rMeta.ok);
+            var rFile = await svc.SendDirectAsync(Channel.Webhook, "file:///etc/passwd", "ev", "{}");
+            Assert.False(rFile.ok);
+            var rPublic = await svc.SendDirectAsync(Channel.Webhook, "https://hooks.example.com/notify", "ev", "{\"ok\":1}");
+            Assert.True(rPublic.ok);
+            var n = await svc.GetNotificationAsync(rPublic.id);
+            Assert.Contains("WebhookHTTP", n!.RetryLogsJson);
+        }
+    }
+
+    [Fact]
+    public async Task SendBatch_DispatchesMultipleRecipients()
+    {
+        var (db, svc, conn) = NewSvc(); using (conn)
+        {
+            var res = await svc.SendBatchAsync(null, Channel.Email, new() { "a@cty.vn", "bad-email", "b@cty.vn" }, "TB", "Noi dung", null);
+            Assert.Equal(3, res.total);
+            Assert.Equal(2, res.sent);
+            Assert.Equal(1, res.failed);
+        }
+    }
 }

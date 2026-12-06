@@ -39,6 +39,7 @@ public class ApiV1Controller(INotifyService svc, ICache cache, ITenantContext te
         {
             Id = r.Id, Code = r.Code ?? "", Name = r.Name, Channel = (Channel)r.Channel, Subject = r.Subject ?? "", Body = r.Body ?? "", Active = r.Active
         });
+        if (ok) await cache.RemoveByPrefixAsync($"noti:dash:{tenant.OrgId}");
         return ok ? Ok(new { id }) : BadRequest(new { error = msg });
     }
 
@@ -57,6 +58,7 @@ public class ApiV1Controller(INotifyService svc, ICache cache, ITenantContext te
     public async Task<IActionResult> Send([FromBody] SendReq r)
     {
         var res = await svc.SendDirectAsync((Channel)r.Channel, r.To ?? "", r.Subject ?? "", r.Body ?? "");
+        await cache.RemoveByPrefixAsync($"noti:dash:{tenant.OrgId}");
         return res.ok ? Ok(new { id = res.id, status = res.status, msg = res.msg }) : BadRequest(new { error = res.msg });
     }
 
@@ -64,13 +66,23 @@ public class ApiV1Controller(INotifyService svc, ICache cache, ITenantContext te
     public async Task<IActionResult> SendTemplate([FromBody] SendTemplateReq r)
     {
         var res = await svc.SendByTemplateAsync(r.Code ?? "", r.To ?? "", r.Data ?? new());
+        await cache.RemoveByPrefixAsync($"noti:dash:{tenant.OrgId}");
         return res.ok ? Ok(new { id = res.id, status = res.status, msg = res.msg }) : BadRequest(new { error = res.msg });
+    }
+
+    [HttpPost("send-batch")]
+    public async Task<IActionResult> SendBatch([FromBody] SendBatchReq r)
+    {
+        var res = await svc.SendBatchAsync(r.TemplateCode, (Channel)r.Channel, r.Recipients ?? new(), r.Subject ?? "", r.Body ?? "", r.Data);
+        await cache.RemoveByPrefixAsync($"noti:dash:{tenant.OrgId}");
+        return Ok(res);
     }
 
     [HttpPost("notifications/{id:int}/retry")]
     public async Task<IActionResult> Retry(int id)
     {
         var (ok, msg) = await svc.RetryAsync(id);
+        await cache.RemoveByPrefixAsync($"noti:dash:{tenant.OrgId}");
         return ok ? Ok(new { ok, msg }) : BadRequest(new { ok, error = msg });
     }
 
@@ -78,6 +90,7 @@ public class ApiV1Controller(INotifyService svc, ICache cache, ITenantContext te
     public async Task<IActionResult> Delivered(int id)
     {
         var (ok, msg) = await svc.MarkDeliveredAsync(id);
+        if (ok) await cache.RemoveByPrefixAsync($"noti:dash:{tenant.OrgId}");
         return ok ? Ok(new { ok, msg }) : BadRequest(new { ok, error = msg });
     }
 
@@ -85,7 +98,7 @@ public class ApiV1Controller(INotifyService svc, ICache cache, ITenantContext te
     {
         n.Id, channel = (int)n.Channel, channelText = Ui.Chan(n.Channel).text, n.ToAddress, n.Subject, n.Body,
         status = (int)n.Status, statusText = Ui.Stat(n.Status).text, statusCss = Ui.Stat(n.Status).css,
-        n.Provider, n.ResultCode, n.Error, n.RetryCount, n.SentAt, n.DeliveredAt, n.CreatedAt, template = n.TemplateName
+        n.Provider, n.ResultCode, n.Error, n.RetryCount, n.RetryLogsJson, n.SentAt, n.DeliveredAt, n.CreatedAt, template = n.TemplateName
     };
 }
 
@@ -95,3 +108,4 @@ public record ByChannelDto(string Channel, int Count);
 public class TemplateReq { public int Id { get; set; } public string? Code { get; set; } public string Name { get; set; } = ""; public int Channel { get; set; } public string? Subject { get; set; } public string? Body { get; set; } public bool Active { get; set; } = true; }
 public class SendReq { public int Channel { get; set; } public string? To { get; set; } public string? Subject { get; set; } public string? Body { get; set; } }
 public class SendTemplateReq { public string? Code { get; set; } public string? To { get; set; } public Dictionary<string, string>? Data { get; set; } }
+public class SendBatchReq { public string? TemplateCode { get; set; } public int Channel { get; set; } public List<string>? Recipients { get; set; } public string? Subject { get; set; } public string? Body { get; set; } public Dictionary<string, string>? Data { get; set; } }

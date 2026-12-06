@@ -9,6 +9,7 @@ public static class Ui
         Channel.Sms   => ("SMS", "success", "bi-chat-dots"),
         Channel.Zalo  => ("Zalo", "info", "bi-chat-heart"),
         Channel.Push  => ("Push", "warning", "bi-bell"),
+        Channel.Webhook => ("Webhook", "dark", "bi-globe"),
         _ => (c.ToString(), "secondary", "bi-question")
     };
 
