@@ -8,7 +8,8 @@ namespace MiniNotify.Controllers;
 
 public class HomeController : Controller
 {
-    public IActionResult Index() => Redirect("/index.html");   // SPA React ở "/"
+    public IActionResult Index([FromServices] IWebHostEnvironment env)
+        => PhysicalFile(Path.Combine(env.WebRootPath, "index.html"), "text/html; charset=utf-8");
 }
 
 public class LegacyController(INotifyService svc) : Controller
