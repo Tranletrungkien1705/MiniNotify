@@ -127,4 +127,22 @@ public class NotifyServiceTests
             Assert.Equal(1, res.failed);
         }
     }
+
+    [Fact]
+    public async Task Seeder_Backfill_IsIdempotent_And_PopulatesRichData()
+    {
+        var (db, _, conn) = NewSvc(); using (conn)
+        {
+            await Seeder.SeedAsync(db);
+            var t1 = await db.Templates.CountAsync();
+            var n1 = await db.Notifications.CountAsync();
+
+            Assert.True(t1 >= 16);
+            Assert.True(n1 >= 27);
+
+            await Seeder.SeedAsync(db);
+            Assert.Equal(t1, await db.Templates.CountAsync());
+            Assert.Equal(n1, await db.Notifications.CountAsync());
+        }
+    }
 }
