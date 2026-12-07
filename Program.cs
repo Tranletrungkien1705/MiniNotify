@@ -2,8 +2,10 @@ using Microsoft.EntityFrameworkCore;
 using MiniNotify.Data;
 using MiniNotify.Models;
 using MiniNotify.Services;
+using QuestPDF.Infrastructure;
 using Serilog;
 
+QuestPDF.Settings.License = LicenseType.Community;
 AppContext.SetSwitch("Npgsql.EnableLegacyTimestampBehavior", true);
 FleetObs.ConfigureLogger("mininotify");
 
@@ -20,6 +22,7 @@ builder.Services.AddDbContext<AppDbContext>(o =>
 });
 builder.Services.AddScoped<ITenantContext, TenantContext>();
 builder.Services.AddScoped<INotifyService, NotifyService>();
+builder.Services.AddScoped<INotifyExportService, NotifyExportService>();
 builder.Services.AddFleetObs();
 builder.Services.AddControllersWithViews();
 

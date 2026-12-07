@@ -16,6 +16,8 @@ const Icon = ({ name, size = 16 }) => {
     case 'menu': return <svg {...p}><line x1="3" y1="12" x2="21" y2="12" /><line x1="3" y1="6" x2="21" y2="6" /><line x1="3" y1="18" x2="21" y2="18" /></svg>
     case 'ext': return <svg {...p}><path d="M18 13v6a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V8a2 2 0 0 1 2-2h6" /><polyline points="15 3 21 3 21 9" /><line x1="10" y1="14" x2="21" y2="3" /></svg>
     case 'plus': return <svg {...p}><line x1="12" y1="5" x2="12" y2="19" /><line x1="5" y1="12" x2="19" y2="12" /></svg>
+    case 'excel': return <svg {...p}><path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z" /><polyline points="14 2 14 8 20 8" /><line x1="9" y1="13" x2="15" y2="19" /><line x1="15" y1="13" x2="9" y2="19" /></svg>
+    case 'pdf': return <svg {...p}><polyline points="6 9 6 2 18 2 18 9" /><path d="M6 18H4a2 2 0 0 1-2-2v-5a2 2 0 0 1 2-2h16a2 2 0 0 1 2 2v5a2 2 0 0 1-2 2h-2" /><rect x="6" y="14" width="12" height="8" /></svg>
     case 'close': return <svg {...p}><line x1="18" y1="6" x2="6" y2="18" /><line x1="6" y1="6" x2="18" y2="18" /></svg>
     default: return <svg {...p}><circle cx="12" cy="12" r="9" /></svg>
   }
@@ -175,6 +177,8 @@ function Layout() {
               <strong>{activeSub?.label}</strong>
             </div>
             <div className="row" style={{ gap: 8 }}>
+              <button type="button" className="btn ghost sm" onClick={() => api.exportNotificationsXlsx().catch(e => alert(e.message))}><Icon name="excel" size={14} /> Xuất Excel (.xlsx)</button>
+              <button type="button" className="btn ghost sm" onClick={() => api.exportNotificationsPdf().catch(e => alert(e.message))}><Icon name="pdf" size={14} /> In / Tải PDF</button>
               <button type="button" className="btn ghost sm" onClick={() => nav('/templates')}><Icon name="tpl" size={14} /> Quản lý mẫu</button>
               <button type="button" className="btn sm" onClick={() => nav('/send')}><Icon name="send" size={14} /> Gửi thông báo</button>
             </div>
@@ -285,8 +289,14 @@ function Dashboard() {
 
       <div className="card">
         <div className="card-header">
-          <h2 className="card-title">Thông báo gần đây</h2>
-          <span className="muted">Nhấp vào dòng để xem nội dung, Delivery/Retry Logs & thao tác gửi lại</span>
+          <div>
+            <h2 className="card-title">Thông báo gần đây</h2>
+            <span className="muted">Nhấp vào dòng để xem nội dung, Delivery/Retry Logs & thao tác gửi lại</span>
+          </div>
+          <div className="row" style={{ gap: 8 }}>
+            <button type="button" className="btn ghost sm" onClick={() => api.exportNotificationsXlsx().catch(e => alert(e.message))}><Icon name="excel" size={14} /> Xuất Excel (.xlsx)</button>
+            <button type="button" className="btn ghost sm" onClick={() => api.exportNotificationsPdf().catch(e => alert(e.message))}><Icon name="pdf" size={14} /> In / Tải PDF</button>
+          </div>
         </div>
         <div className="table-wrap">
           <table>
@@ -344,6 +354,12 @@ function Notifications() {
               <option value="">— Tất cả trạng thái —</option>
               {NSTATUS.map((s, i) => <option key={i} value={i}>{s}</option>)}
             </select>
+            <button type="button" className="btn ghost sm" onClick={() => api.exportNotificationsXlsx(status === '' ? null : Number(status), channel === '' ? null : Number(channel)).catch(e => alert(e.message))}>
+              <Icon name="excel" size={14} /> Xuất Excel (.xlsx)
+            </button>
+            <button type="button" className="btn ghost sm" onClick={() => api.exportNotificationsPdf(status === '' ? null : Number(status), channel === '' ? null : Number(channel)).catch(e => alert(e.message))}>
+              <Icon name="pdf" size={14} /> In / Tải PDF
+            </button>
           </div>
         </div>
         <div className="table-wrap">
@@ -445,9 +461,38 @@ function Templates() {
       <div className="card">
         <div className="card-header">
           <h1 className="card-title">Mẫu thông báo ({"{{placeholder}}"})</h1>
-          <button type="button" className="btn sm" onClick={() => setEdit({ id: 0, code: '', name: '', channel: 0, subject: '', body: '', active: true })}>
-            <Icon name="plus" size={14} /> Thêm mẫu mới
-          </button>
+          <div className="row" style={{ gap: 8 }}>
+            <button type="button" className="btn ghost sm" onClick={() => api.exportTableXlsx({
+              title: 'Danh sách Mẫu thông báo',
+              sheetName: 'MauThongBao',
+              fileName: 'mau-thong-bao.xlsx',
+              columns: [
+                { header: 'Mã mẫu', key: 'code', width: 20 },
+                { header: 'Tên mẫu', key: 'name', width: 30 },
+                { header: 'Kênh', key: 'channelText', width: 12 },
+                { header: 'Tiêu đề', key: 'subject', width: 32 },
+                { header: 'Nội dung', key: 'body', width: 45 },
+                { header: 'Kích hoạt', key: 'active', width: 12 }
+              ],
+              rows
+            }).catch(e => alert(e.message))}><Icon name="excel" size={14} /> Xuất Excel (.xlsx)</button>
+            <button type="button" className="btn ghost sm" onClick={() => api.exportTablePdf({
+              title: 'DANH SÁCH MẪU THÔNG BÁO ĐA KÊNH',
+              subtitle: `Tổng ${rows.length} mẫu cấu hình`,
+              fileName: 'mau-thong-bao.pdf',
+              columns: [
+                { header: 'Mã mẫu', key: 'code', width: 16 },
+                { header: 'Tên mẫu', key: 'name', width: 24 },
+                { header: 'Kênh', key: 'channelText', width: 10 },
+                { header: 'Tiêu đề', key: 'subject', width: 24 },
+                { header: 'Kích hoạt', key: 'active', width: 10 }
+              ],
+              rows
+            }).catch(e => alert(e.message))}><Icon name="pdf" size={14} /> In / Tải PDF</button>
+            <button type="button" className="btn sm" onClick={() => setEdit({ id: 0, code: '', name: '', channel: 0, subject: '', body: '', active: true })}>
+              <Icon name="plus" size={14} /> Thêm mẫu mới
+            </button>
+          </div>
         </div>
         <div className="table-wrap">
           <table>

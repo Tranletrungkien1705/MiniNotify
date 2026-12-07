@@ -14,6 +14,32 @@ async function req(path, opts = {}) {
   return { data, cache: res.headers.get('X-Cache') }
 }
 
+export async function downloadBlob(path, fallbackName, opts = {}) {
+  const url = path.startsWith('/api/') ? path : base + path
+  const res = await fetch(url, {
+    credentials: 'same-origin',
+    method: opts.method || 'GET',
+    headers: opts.body ? { 'Content-Type': 'application/json', ...(opts.headers || {}) } : opts.headers,
+    body: opts.body ? JSON.stringify(opts.body) : undefined
+  })
+  if (!res.ok) {
+    const txt = await res.text().catch(() => '')
+    throw new Error(txt || `Lỗi xuất tệp (${res.status})`)
+  }
+  const blob = await res.blob()
+  const cd = res.headers.get('Content-Disposition') || ''
+  const m = /filename\*=UTF-8''([^;]+)|filename="?([^";]+)"?/i.exec(cd)
+  const fileName = m ? decodeURIComponent(m[1] || m[2]) : fallbackName
+  const objUrl = URL.createObjectURL(blob)
+  const a = document.createElement('a')
+  a.href = objUrl
+  a.download = fileName
+  document.body.appendChild(a)
+  a.click()
+  document.body.removeChild(a)
+  setTimeout(() => URL.revokeObjectURL(objUrl), 1500)
+}
+
 export const api = {
   dashboard: () => req('/dashboard'),
   templates: () => req('/templates'),
@@ -23,7 +49,23 @@ export const api = {
   sendTemplate: (b) => req('/send-template', { method: 'POST', body: b }),
   sendBatch: (b) => req('/send-batch', { method: 'POST', body: b }),
   retry: (id) => req(`/notifications/${id}/retry`, { method: 'POST' }),
-  delivered: (id) => req(`/notifications/${id}/delivered`, { method: 'POST' })
+  delivered: (id) => req(`/notifications/${id}/delivered`, { method: 'POST' }),
+  exportNotificationsXlsx: (status, channel) => {
+    const sp = new URLSearchParams()
+    if (status != null && status !== '') sp.set('status', status)
+    if (channel != null && channel !== '') sp.set('channel', channel)
+    const q = sp.toString()
+    return downloadBlob(`/export/notifications.xlsx${q ? '?' + q : ''}`, 'thong-bao-da-kenh.xlsx')
+  },
+  exportNotificationsPdf: (status, channel) => {
+    const sp = new URLSearchParams()
+    if (status != null && status !== '') sp.set('status', status)
+    if (channel != null && channel !== '') sp.set('channel', channel)
+    const q = sp.toString()
+    return downloadBlob(`/export/notifications.pdf${q ? '?' + q : ''}`, 'bao-cao-thong-bao.pdf')
+  },
+  exportTableXlsx: (payload) => downloadBlob('/export/table.xlsx', payload?.fileName || 'du-lieu.xlsx', { method: 'POST', body: payload }),
+  exportTablePdf: (payload) => downloadBlob('/export/table.pdf', payload?.fileName || 'bao-cao.pdf', { method: 'POST', body: payload })
 }
 
 export const fmtDateTime = (s) => s ? new Date(s).toLocaleString('vi-VN') : '—'
