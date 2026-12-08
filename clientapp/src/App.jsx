@@ -1,7 +1,8 @@
 import React, { useEffect, useMemo, useState } from 'react'
 import { Routes, Route, NavLink, Outlet, useLocation, useNavigate } from 'react-router-dom'
 import { api } from './api'
-import { Icon } from './components/Ui'
+import { Icon, Modal } from './components/Ui'
+import { VinaCopilotDrawer, VinaConsentCheckbox, submitVinaConsent } from './vinacore-ui/index.js'
 import { Dashboard, BiReports } from './pages/DashboardAndBi'
 import { Notifications, DlqWorkbench } from './pages/NotificationsAndDlq'
 import { Templates, RoutingRules } from './pages/TemplatesAndRouting'
@@ -52,6 +53,24 @@ function Layout({ orgState }) {
   const [subFilter, setSubFilter] = useState('')
   const [cmdOpen, setCmdOpen] = useState(false)
   const [cmdQ, setCmdQ] = useState('')
+  const [notifyRole, setNotifyRole] = useState('Vận hành ZNS/SMS/Email')
+  const [consentOpen, setConsentOpen] = useState(false)
+  const [consentEmail, setConsentEmail] = useState('ops@mininotify.vn')
+  const [consentName, setConsentName] = useState('Vận hành Thông báo MiniNotify')
+  const [consentVal, setConsentVal] = useState({ consentProfileAndLogin: false, consentPreferencesAndAiHistory: true })
+  const [consentMsg, setConsentMsg] = useState('')
+
+  const syncWorkspaceRole = async (nextRole) => {
+    setNotifyRole(nextRole)
+    await fetch('/api/v1/auth/workspace-session', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      credentials: 'same-origin',
+      body: JSON.stringify({ role: nextRole, fullName: consentName, email: consentEmail })
+    }).catch(() => {})
+  }
+
+  useEffect(() => { syncWorkspaceRole(notifyRole) }, [])
 
   useEffect(() => { setMobileNavOpen(false) }, [loc.pathname])
 
@@ -183,6 +202,20 @@ function Layout({ orgState }) {
               <strong>{activeSub?.label}</strong>
             </div>
             <div className="row" style={{ gap: 8 }}>
+              <select
+                aria-label="Vai trò phiên làm việc"
+                value={notifyRole}
+                onChange={e => syncWorkspaceRole(e.target.value)}
+                style={{ width: 'auto', padding: '4px 8px', fontSize: 12, fontWeight: 600 }}
+              >
+                <option value="Vận hành ZNS/SMS/Email">Vai trò: Vận hành ZNS/SMS/Email</option>
+                <option value="Marketing">Vai trò: Marketing</option>
+                <option value="Admin">Vai trò: Admin</option>
+                <option value="Guest">Vai trò: Guest</option>
+              </select>
+              <button type="button" className="btn ghost sm" onClick={() => { setConsentMsg(''); setConsentOpen(true) }}>
+                <Icon name="shield" size={14} /> NĐ 13/2023
+              </button>
               <button type="button" className="btn ghost sm" onClick={() => api.exportNotificationsXlsx().catch(e => alert(e.message))}><Icon name="excel" size={14} /> Xuất Excel (.xlsx)</button>
               <button type="button" className="btn ghost sm" onClick={() => api.exportNotificationsPdf().catch(e => alert(e.message))}><Icon name="pdf" size={14} /> In / Tải PDF</button>
               <button type="button" className="btn ghost sm" onClick={() => nav('/dlq')}><Icon name="dlq" size={14} /> DLQ</button>
@@ -192,6 +225,74 @@ function Layout({ orgState }) {
           <div className="content-body"><Outlet /></div>
         </main>
       </div>
+
+      {consentOpen && (
+        <Modal
+          title="Quyền riêng tư & Đồng thuận Dữ liệu (NĐ 13/2023)"
+          onClose={() => setConsentOpen(false)}
+          footer={
+            <>
+              <button type="button" className="btn gray sm" onClick={() => setConsentOpen(false)}>Đóng</button>
+              <button
+                type="button"
+                className="btn sm"
+                disabled={!consentVal.consentProfileAndLogin || !consentEmail.trim() || !consentName.trim()}
+                onClick={async () => {
+                  try {
+                    const saved = await submitVinaConsent('', {
+                      userId: consentEmail.trim(),
+                      email: consentEmail.trim(),
+                      fullName: consentName.trim(),
+                      role: notifyRole,
+                      systemCode: 'MiniNotify',
+                      consentProfileAndLogin: consentVal.consentProfileAndLogin,
+                      consentPreferencesAndAiHistory: consentVal.consentPreferencesAndAiHistory
+                    })
+                    setConsentMsg(`Đã lưu xác nhận đồng thuận NĐ 13/2023 (v${saved.policyVersion || '2026.1'}).`)
+                  } catch (ex) {
+                    setConsentMsg(ex?.message || 'Lỗi lưu đồng thuận.')
+                  }
+                }}
+              >
+                Lưu đồng thuận
+              </button>
+            </>
+          }
+        >
+          <div style={{ display: 'grid', gap: 12 }}>
+            <div className="form-grid">
+              <div>
+                <label>Họ và tên *</label>
+                <input value={consentName} onChange={e => setConsentName(e.target.value)} required />
+              </div>
+              <div>
+                <label>Email công việc *</label>
+                <input type="email" value={consentEmail} onChange={e => setConsentEmail(e.target.value)} required />
+              </div>
+            </div>
+            {consentMsg && <div className="flash ok" role="status"><span>{consentMsg}</span></div>}
+            <VinaConsentCheckbox
+              consentProfileAndLogin={consentVal.consentProfileAndLogin}
+              consentPreferencesAndAiHistory={consentVal.consentPreferencesAndAiHistory}
+              onChange={setConsentVal}
+              showError={!consentVal.consentProfileAndLogin}
+            />
+          </div>
+        </Modal>
+      )}
+
+      <VinaCopilotDrawer
+        key={notifyRole}
+        botName="NotifyCopilot"
+        roleLabel={notifyRole}
+        welcomeMessage="Xin chào! Tôi là NotifyCopilot — trợ lý Vận hành ZNS/SMS/Email & Marketing của MiniNotify. Hãy hỏi trạng thái Provider SLA/Circuit Breaker, danh sách lỗi DLQ, báo cáo tiết kiệm ZNS hoặc gửi thử thông báo (có Thẻ Xác Nhận)."
+        suggestedPrompts={[
+          'Kiểm tra trạng thái Provider SLA và Circuit Breaker hiện tại',
+          'Báo cáo BI chi phí và mức tiết kiệm nhờ ZNS',
+          'Danh sách tin nhắn lỗi trong Dead-Letter Queue (DLQ)',
+          'Gửi thử thông báo Zalo tới 0901234567 nội dung Kiểm tra vận hành ZNS'
+        ]}
+      />
 
       {cmdOpen && (
         <div className="modal-bg" onClick={() => setCmdOpen(false)}>

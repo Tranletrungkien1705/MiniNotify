@@ -1,9 +1,12 @@
+using Microsoft.AspNetCore.DataProtection;
 using Microsoft.AspNetCore.HttpOverrides;
 using Microsoft.EntityFrameworkCore;
 using MiniNotify.Data;
 using MiniNotify.Models;
 using MiniNotify.Services;
 using Serilog;
+using VinaCore.Core.Consent;
+using VinaCore.Core.Copilot;
 
 LowMemPdfWriter.EnsureFontResolver();
 AppContext.SetSwitch("Npgsql.EnableLegacyTimestampBehavior", true);
@@ -24,6 +27,7 @@ builder.Services.AddDbContext<AppDbContext>(o =>
 builder.Services.AddScoped<ITenantContext, TenantContext>();
 builder.Services.AddScoped<INotifyService, NotifyService>();
 builder.Services.AddScoped<INotifyExportService, NotifyExportService>();
+builder.Services.AddMiniNotifyVinaPlatform(conn);
 builder.Services.AddSingleton<StartupSeedState>();
 builder.Services.Configure<ForwardedHeadersOptions>(o =>
 {
@@ -183,7 +187,29 @@ app.MapPost("/api/import/notifications", async (List<ImportNotifDto> rows, AppDb
     return Results.Ok(new { added, total = added });
 });
 
+app.MapPost("/api/v1/auth/workspace-session", (
+    NotifyWorkspaceReq req,
+    HttpContext http,
+    IDataProtectionProvider dp) =>
+{
+    var role = string.IsNullOrWhiteSpace(req.Role) ? "Vận hành ZNS/SMS/Email" : req.Role.Trim();
+    var userId = string.IsNullOrWhiteSpace(req.UserId) ? $"notify-{role.ToLowerInvariant().Replace(" ", "-").Replace("/", "-")}" : req.UserId.Trim();
+    var fullName = string.IsNullOrWhiteSpace(req.FullName) ? $"Chuyên viên {role}" : req.FullName.Trim();
+    var token = NotifyActorAuth.ProtectSessionCookie(dp, userId, req.Email, fullName, role);
+    http.Response.Cookies.Append(NotifyActorAuth.SessionCookieName, token, new CookieOptions
+    {
+        HttpOnly = true,
+        SameSite = SameSiteMode.Lax,
+        Secure = http.Request.IsHttps,
+        Path = "/",
+        Expires = DateTimeOffset.UtcNow.AddHours(12)
+    });
+    return Results.Ok(new { ok = true, userId, fullName, role, roles = NotifyActorAuth.MapRole(role) });
+});
+
 app.MapControllers();
+app.MapVinaConsentEndpoints();
+app.MapVinaCopilotEndpoints("/api/v1/copilot", NotifyActorAuth.ResolveActor);
 app.MapFallbackToFile("index.html");
 app.Run();
 
@@ -192,6 +218,7 @@ record DeliveryDto(int Id);
 record RegisterOrgDto(string Name);
 record ImportTemplateDto(string? Code, string? Name, int Channel, string? Subject, string? Body);
 record ImportNotifDto(string? To, int Channel, string? Subject, string? Body, string? Provider, DateTime? SentAt);
+record NotifyWorkspaceReq(string? UserId, string? Email, string? FullName, string? Role);
 
 sealed class StartupSeedState
 {
