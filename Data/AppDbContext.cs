@@ -10,6 +10,8 @@ public class AppDbContext : DbContext
 
     public DbSet<Org> Orgs => Set<Org>();
     public DbSet<Template> Templates => Set<Template>();
+    public DbSet<TemplateVersion> TemplateVersions => Set<TemplateVersion>();
+    public DbSet<RoutingRule> RoutingRules => Set<RoutingRule>();
     public DbSet<Notification> Notifications => Set<Notification>();
 
     protected override void OnModelCreating(ModelBuilder b)
@@ -21,9 +23,20 @@ public class AppDbContext : DbContext
             e.HasIndex(x => new { x.OrgId, x.Code }).IsUnique();
             e.HasQueryFilter(x => x.OrgId == _orgId);
         });
+        b.Entity<TemplateVersion>(e =>
+        {
+            e.HasIndex(x => new { x.OrgId, x.TemplateId, x.Version });
+            e.HasQueryFilter(x => x.OrgId == _orgId);
+        });
+        b.Entity<RoutingRule>(e =>
+        {
+            e.HasIndex(x => new { x.OrgId, x.Code }).IsUnique();
+            e.HasQueryFilter(x => x.OrgId == _orgId);
+        });
         b.Entity<Notification>(e =>
         {
             e.HasIndex(x => new { x.OrgId, x.Status });
+            e.HasIndex(x => new { x.OrgId, x.IsDeadLetter });
             e.HasQueryFilter(x => x.OrgId == _orgId);
         });
     }

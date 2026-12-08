@@ -1,11 +1,11 @@
+using Microsoft.AspNetCore.HttpOverrides;
 using Microsoft.EntityFrameworkCore;
 using MiniNotify.Data;
 using MiniNotify.Models;
 using MiniNotify.Services;
-using QuestPDF.Infrastructure;
 using Serilog;
 
-QuestPDF.Settings.License = LicenseType.Community;
+LowMemPdfWriter.EnsureFontResolver();
 AppContext.SetSwitch("Npgsql.EnableLegacyTimestampBehavior", true);
 FleetObs.ConfigureLogger("mininotify");
 
@@ -15,23 +15,71 @@ builder.WebHost.UseUrls($"http://0.0.0.0:{Environment.GetEnvironmentVariable("PO
 
 var conn = Environment.GetEnvironmentVariable("CONNECTION_STRING")
     ?? builder.Configuration.GetConnectionString("DefaultConnection") ?? "Data Source=mininotify.db";
+var usePostgres = DbUtil.IsPostgres(conn);
 builder.Services.AddDbContext<AppDbContext>(o =>
 {
-    if (DbUtil.IsPostgres(conn)) o.UseNpgsql(DbUtil.ToNpgsql(conn));
+    if (usePostgres) o.UseNpgsql(DbUtil.ToNpgsql(conn));
     else o.UseSqlite(conn);
 });
 builder.Services.AddScoped<ITenantContext, TenantContext>();
 builder.Services.AddScoped<INotifyService, NotifyService>();
 builder.Services.AddScoped<INotifyExportService, NotifyExportService>();
+builder.Services.AddSingleton<StartupSeedState>();
+builder.Services.Configure<ForwardedHeadersOptions>(o =>
+{
+    o.ForwardedHeaders = ForwardedHeaders.XForwardedProto | ForwardedHeaders.XForwardedHost;
+    o.KnownNetworks.Clear();
+    o.KnownProxies.Clear();
+});
 builder.Services.AddFleetObs();
-builder.Services.AddControllersWithViews();
+builder.Services.AddControllers();
 
 var app = builder.Build();
-using (var scope = app.Services.CreateScope())
+app.UseForwardedHeaders();
+
+var seedState = app.Services.GetRequiredService<StartupSeedState>();
+if (usePostgres && !app.Environment.IsEnvironment("Testing"))
+{
+    app.Lifetime.ApplicationStarted.Register(() =>
+    {
+        _ = Task.Run(async () =>
+        {
+            for (var attempt = 1; attempt <= 3; attempt++)
+            {
+                try
+                {
+                    using var scope = app.Services.CreateScope();
+                    await Seeder.SeedAsync(scope.ServiceProvider.GetRequiredService<AppDbContext>());
+                    seedState.MarkReady();
+                    Log.Information("MiniNotify PostgreSQL background seeding completed.");
+                    break;
+                }
+                catch (Exception ex)
+                {
+                    Log.Warning(ex, "MiniNotify PostgreSQL seeding attempt {Attempt} failed.", attempt);
+                    if (attempt < 3) await Task.Delay(3000);
+                    else seedState.MarkFailed(ex);
+                }
+            }
+        });
+    });
+}
+else
+{
+    using var scope = app.Services.CreateScope();
     await Seeder.SeedAsync(scope.ServiceProvider.GetRequiredService<AppDbContext>());
+    seedState.MarkReady();
+}
 
 app.UseFleetObs();
 FleetObs.ReportLicense(Environment.GetEnvironmentVariable("SSO_AUTHORITY") ?? "https://minisso.onrender.com", "mininotify");
+
+app.Use(async (ctx, next) =>
+{
+    if (ctx.Request.Path.StartsWithSegments("/api"))
+        await seedState.WaitReadyAsync(ctx.RequestAborted);
+    await next();
+});
 
 app.Use(async (ctx, next) =>
 {
@@ -41,7 +89,7 @@ app.Use(async (ctx, next) =>
     {
         using var lookup = app.Services.CreateScope();
         var ldb = lookup.ServiceProvider.GetRequiredService<AppDbContext>();
-        var org = await ldb.Orgs.FirstOrDefaultAsync(o => o.ApiKey == key);
+        var org = await ldb.Orgs.FirstOrDefaultAsync(o => o.ApiKey == key && o.IsActive);
         if (org != null) ctx.RequestServices.GetRequiredService<ITenantContext>().OrgId = org.Id;
     }
     await next();
@@ -49,14 +97,14 @@ app.Use(async (ctx, next) =>
 
 app.UseDefaultFiles();
 app.UseStaticFiles();
-app.MapGet("/healthz", () => "ok");
+app.MapGet("/healthz", () => Results.Ok(new { status = "ok", seeded = seedState.IsReady }));
 app.MapGet("/api/summary", async (INotifyService svc) =>
 {
     var d = await svc.DashboardAsync();
     return Results.Ok(new { total = d.Total, sent = d.Sent, delivered = d.Delivered, failed = d.Failed });
 });
 
-// API gửi thông báo (cần X-Api-Key) — theo mẫu + data, hoặc trực tiếp.
+// API gửi thông báo — theo mẫu + data, hoặc trực tiếp.
 app.MapPost("/api/send", async (SendDto dto, INotifyService svc) =>
 {
     SendResult r;
@@ -78,12 +126,18 @@ app.MapPost("/api/delivery/callback", async (DeliveryDto dto, INotifyService svc
 app.MapPost("/api/orgs/register", async (RegisterOrgDto dto, AppDbContext db) =>
 {
     if (string.IsNullOrWhiteSpace(dto.Name)) return Results.BadRequest(new { error = "Cần Name." });
-    var org = new Org { Name = dto.Name.Trim(), ApiKey = "ntf_" + Guid.NewGuid().ToString("N") };
+    var org = new Org
+    {
+        Code = "ORG-" + Guid.NewGuid().ToString("N")[..4].ToUpperInvariant(),
+        Name = dto.Name.Trim(),
+        ApiKey = "ntf_" + Guid.NewGuid().ToString("N"),
+        IsActive = true
+    };
     db.Orgs.Add(org); await db.SaveChangesAsync();
     return Results.Ok(new { orgId = org.Id, apiKey = org.ApiKey });
 });
 
-// Import mẫu thông báo thật từ nghiệp vụ HTC (dedupe theo Code)
+// Import mẫu thông báo (dedupe theo Code)
 app.MapPost("/api/import/templates", async (List<ImportTemplateDto> rows, AppDbContext db, ITenantContext tc) =>
 {
     if (rows == null || rows.Count == 0) return Results.BadRequest(new { error = "Không có dữ liệu." });
@@ -97,7 +151,7 @@ app.MapPost("/api/import/templates", async (List<ImportTemplateDto> rows, AppDbC
         db.Templates.Add(new Template
         {
             OrgId = orgId, Code = row.Code.Trim(), Name = row.Name?.Trim() ?? row.Code.Trim(),
-            Channel = (Channel)Math.Clamp(row.Channel, 0, 3),
+            Channel = (Channel)Math.Clamp(row.Channel, 0, 4),
             Subject = row.Subject?.Trim() ?? "", Body = row.Body?.Trim() ?? "", Active = true
         });
         existCodes.Add(row.Code.Trim()); added++;
@@ -106,7 +160,7 @@ app.MapPost("/api/import/templates", async (List<ImportTemplateDto> rows, AppDbC
     return Results.Ok(new { added, skipped, total = added + skipped });
 });
 
-// Import lịch sử thông báo thật (dedupe theo ToAddress+Subject, lấy sent/delivered)
+// Import lịch sử thông báo
 app.MapPost("/api/import/notifications", async (List<ImportNotifDto> rows, AppDbContext db, ITenantContext tc) =>
 {
     if (rows == null || rows.Count == 0) return Results.BadRequest(new { error = "Không có dữ liệu." });
@@ -117,11 +171,11 @@ app.MapPost("/api/import/notifications", async (List<ImportNotifDto> rows, AppDb
         if (string.IsNullOrWhiteSpace(row.To)) { continue; }
         db.Notifications.Add(new Notification
         {
-            OrgId = orgId, Channel = (Channel)Math.Clamp(row.Channel, 0, 3),
+            OrgId = orgId, Channel = (Channel)Math.Clamp(row.Channel, 0, 4),
             ToAddress = row.To.Trim(), Subject = row.Subject?.Trim() ?? "",
             Body = row.Body?.Trim() ?? "", Status = NotiStatus.Sent,
-            Provider = row.Provider ?? "import", SentAt = row.SentAt ?? DateTime.Now,
-            DeliveredAt = row.SentAt ?? DateTime.Now
+            Provider = row.Provider ?? "import", SentAt = row.SentAt ?? DateTime.UtcNow,
+            DeliveredAt = row.SentAt ?? DateTime.UtcNow
         });
         added++;
     }
@@ -129,7 +183,7 @@ app.MapPost("/api/import/notifications", async (List<ImportNotifDto> rows, AppDb
     return Results.Ok(new { added, total = added });
 });
 
-app.MapControllerRoute(name: "default", pattern: "{controller=Home}/{action=Index}/{id?}");
+app.MapControllers();
 app.MapFallbackToFile("index.html");
 app.Run();
 
@@ -138,3 +192,18 @@ record DeliveryDto(int Id);
 record RegisterOrgDto(string Name);
 record ImportTemplateDto(string? Code, string? Name, int Channel, string? Subject, string? Body);
 record ImportNotifDto(string? To, int Channel, string? Subject, string? Body, string? Provider, DateTime? SentAt);
+
+sealed class StartupSeedState
+{
+    private readonly TaskCompletionSource _tcs = new(TaskCreationOptions.RunContinuationsAsynchronously);
+    public bool IsReady { get; private set; }
+    public void MarkReady() { IsReady = true; _tcs.TrySetResult(); }
+    public void MarkFailed(Exception ex) { _tcs.TrySetException(ex); }
+    public async Task WaitReadyAsync(CancellationToken ct)
+    {
+        if (IsReady) return;
+        using var cts = CancellationTokenSource.CreateLinkedTokenSource(ct);
+        cts.CancelAfter(TimeSpan.FromSeconds(20));
+        await _tcs.Task.WaitAsync(cts.Token);
+    }
+}

@@ -10,8 +10,17 @@ async function req(path, opts = {}) {
   const text = await res.text()
   let data = null
   try { data = text ? JSON.parse(text) : null } catch { data = { error: text } }
-  if (!res.ok) throw new Error(data?.error || `Lỗi ${res.status}`)
+  if (!res.ok) throw new Error(data?.error || data?.msg || `Lỗi ${res.status}`)
   return { data, cache: res.headers.get('X-Cache') }
+}
+
+function qs(params = {}) {
+  const sp = new URLSearchParams()
+  Object.entries(params).forEach(([k, v]) => {
+    if (v !== null && v !== undefined && v !== '') sp.set(k, String(v))
+  })
+  const s = sp.toString()
+  return s ? `?${s}` : ''
 }
 
 export async function downloadBlob(path, fallbackName, opts = {}) {
@@ -42,33 +51,59 @@ export async function downloadBlob(path, fallbackName, opts = {}) {
 
 export const api = {
   dashboard: () => req('/dashboard'),
-  templates: () => req('/templates'),
-  saveTemplate: (b) => req('/templates', { method: 'POST', body: b }),
-  notifications: (status, channel) => req(`/notifications?${status != null ? `status=${status}&` : ''}${channel != null ? `channel=${channel}` : ''}`),
+  notifyBi: () => req('/reports/notify-bi'),
+
+  templates: (p = {}) => req(`/templates${qs(p)}`),
+  saveTemplate: (b) => b.id > 0
+    ? req(`/templates/${b.id}`, { method: 'PUT', body: b })
+    : req('/templates', { method: 'POST', body: b }),
+  deleteTemplate: (id) => req(`/templates/${id}`, { method: 'DELETE' }),
+  templateVersions: (id) => req(`/templates/${id}/versions`),
+  publishTemplateVersion: (id, versionId) => req(`/templates/${id}/versions/${versionId}/publish`, { method: 'POST' }),
+  previewTemplate: (id, b) => id > 0
+    ? req(`/templates/${id}/preview`, { method: 'POST', body: b })
+    : req('/templates/preview', { method: 'POST', body: b }),
+
+  notifications: (p = {}) => req(`/notifications${qs(p)}`),
+  deleteNotification: (id) => req(`/notifications/${id}`, { method: 'DELETE' }),
+  retry: (id) => req(`/notifications/${id}/retry`, { method: 'POST' }),
+  delivered: (id) => req(`/notifications/${id}/delivered`, { method: 'POST' }),
+
   send: (b) => req('/send', { method: 'POST', body: b }),
   sendTemplate: (b) => req('/send-template', { method: 'POST', body: b }),
   sendBatch: (b) => req('/send-batch', { method: 'POST', body: b }),
-  retry: (id) => req(`/notifications/${id}/retry`, { method: 'POST' }),
-  delivered: (id) => req(`/notifications/${id}/delivered`, { method: 'POST' }),
-  exportNotificationsXlsx: (status, channel) => {
-    const sp = new URLSearchParams()
-    if (status != null && status !== '') sp.set('status', status)
-    if (channel != null && channel !== '') sp.set('channel', channel)
-    const q = sp.toString()
-    return downloadBlob(`/export/notifications.xlsx${q ? '?' + q : ''}`, 'thong-bao-da-kenh.xlsx')
-  },
-  exportNotificationsPdf: (status, channel) => {
-    const sp = new URLSearchParams()
-    if (status != null && status !== '') sp.set('status', status)
-    if (channel != null && channel !== '') sp.set('channel', channel)
-    const q = sp.toString()
-    return downloadBlob(`/export/notifications.pdf${q ? '?' + q : ''}`, 'bao-cao-thong-bao.pdf')
-  },
+  sendSmart: (b) => req('/send-smart', { method: 'POST', body: b }),
+
+  dlq: (p = {}) => req(`/dlq${qs(p)}`),
+  requeueDlq: (id, b) => req(`/dlq/${id}/requeue`, { method: 'POST', body: b }),
+  bulkRetryDlq: (ids) => req('/dlq/bulk-retry', { method: 'POST', body: { ids } }),
+  resolveDlq: (id, note) => req(`/dlq/${id}/resolve`, { method: 'POST', body: { note } }),
+
+  routingRules: (p = {}) => req(`/routing-rules${qs(p)}`),
+  saveRoutingRule: (b) => b.id > 0
+    ? req(`/routing-rules/${b.id}`, { method: 'PUT', body: b })
+    : req('/routing-rules', { method: 'POST', body: b }),
+  deleteRoutingRule: (id) => req(`/routing-rules/${id}`, { method: 'DELETE' }),
+
+  orgs: (p = {}) => req(`/orgs${qs(p)}`),
+  createOrg: (b) => req('/orgs', { method: 'POST', body: b }),
+  updateOrg: (id, b) => req(`/orgs/${id}`, { method: 'PUT', body: b }),
+  deleteOrg: (id) => req(`/orgs/${id}`, { method: 'DELETE' }),
+  switchOrg: (id) => req(`/orgs/${id}/switch`, { method: 'POST' }),
+  rotateOrgKey: (id) => req(`/orgs/${id}/rotate-key`, { method: 'POST' }),
+
+  exportNotificationsXlsx: (status, channel) =>
+    downloadBlob(`/export/notifications.xlsx${qs({ status, channel })}`, 'thong-bao-da-kenh.xlsx'),
+  exportNotificationsPdf: (status, channel) =>
+    downloadBlob(`/export/notifications.pdf${qs({ status, channel })}`, 'bao-cao-thong-bao.pdf'),
+  exportBiXlsx: () => downloadBlob('/export/bi.xlsx', 'MiniNotify-BI.xlsx'),
+  exportBiPdf: () => downloadBlob('/export/bi.pdf', 'MiniNotify-BI.pdf'),
   exportTableXlsx: (payload) => downloadBlob('/export/table.xlsx', payload?.fileName || 'du-lieu.xlsx', { method: 'POST', body: payload }),
   exportTablePdf: (payload) => downloadBlob('/export/table.pdf', payload?.fileName || 'bao-cao.pdf', { method: 'POST', body: payload })
 }
 
 export const fmtDateTime = (s) => s ? new Date(s).toLocaleString('vi-VN') : '—'
+export const fmtVnd = (n) => `${Number(n || 0).toLocaleString('vi-VN')}đ`
 export const CHANNELS = ['Email', 'SMS', 'Zalo', 'Push', 'Webhook']
 export const NSTATUS = ['Chờ gửi', 'Đã gửi', 'Đã nhận', 'Thất bại']
 export const parseLogs = (json) => { try { return JSON.parse(json || '[]') } catch { return [] } }

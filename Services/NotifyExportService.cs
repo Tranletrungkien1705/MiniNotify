@@ -1,11 +1,9 @@
 using System.Globalization;
+using System.Text.Json;
 using ClosedXML.Excel;
 using Microsoft.EntityFrameworkCore;
 using MiniNotify.Data;
 using MiniNotify.Models;
-using QuestPDF.Fluent;
-using QuestPDF.Helpers;
-using QuestPDF.Infrastructure;
 
 namespace MiniNotify.Services;
 
@@ -24,21 +22,17 @@ public interface INotifyExportService
 {
     Task<byte[]> ExportNotificationsXlsxAsync(NotiStatus? status = null, Channel? channel = null, CancellationToken ct = default);
     Task<byte[]> ExportNotificationsPdfAsync(NotiStatus? status = null, Channel? channel = null, CancellationToken ct = default);
+    Task<byte[]> ExportBiXlsxAsync(CancellationToken ct = default);
+    Task<byte[]> ExportBiPdfAsync(CancellationToken ct = default);
     byte[] ExportTableXlsx(TableExportRequest req);
     byte[] ExportTablePdf(TableExportRequest req);
 }
 
-public sealed class NotifyExportService(AppDbContext db) : INotifyExportService
+public sealed class NotifyExportService(AppDbContext db, ITenantContext? tenant = null) : INotifyExportService
 {
-    private static readonly string PdfFont = OperatingSystem.IsLinux() ? "DejaVu Sans" : "Arial";
     private static readonly XLColor TealBg = XLColor.FromHtml("#0F766E");
     private static readonly XLColor ZebraBg = XLColor.FromHtml("#F8FAFC");
     private static readonly XLColor BorderClr = XLColor.FromHtml("#CBD5E1");
-
-    static NotifyExportService()
-    {
-        QuestPDF.Settings.License = LicenseType.Community;
-    }
 
     public async Task<byte[]> ExportNotificationsXlsxAsync(NotiStatus? status = null, Channel? channel = null, CancellationToken ct = default)
     {
@@ -64,6 +58,7 @@ public sealed class NotifyExportService(AppDbContext db) : INotifyExportService
             ("Mã kết quả", 14),
             ("Trạng thái", 15),
             ("Retry", 9),
+            ("Cước (VNĐ)", 14),
             ("Gửi lúc", 19),
             ("Nhận lúc", 19),
             ("Tạo lúc", 19),
@@ -85,10 +80,12 @@ public sealed class NotifyExportService(AppDbContext db) : INotifyExportService
             wsLogs.Cell(r, 8).Value = n.ResultCode ?? "";
             wsLogs.Cell(r, 9).Value = Ui.Stat(n.Status).text;
             wsLogs.Cell(r, 10).Value = n.RetryCount;
-            wsLogs.Cell(r, 11).Value = FmtDt(n.SentAt);
-            wsLogs.Cell(r, 12).Value = FmtDt(n.DeliveredAt);
-            wsLogs.Cell(r, 13).Value = FmtDt(n.CreatedAt);
-            wsLogs.Cell(r, 14).Value = n.Error ?? "";
+            wsLogs.Cell(r, 11).Value = n.UnitCostVnd;
+            wsLogs.Cell(r, 11).Style.NumberFormat.Format = "#,##0";
+            wsLogs.Cell(r, 12).Value = FmtDt(n.SentAt);
+            wsLogs.Cell(r, 13).Value = FmtDt(n.DeliveredAt);
+            wsLogs.Cell(r, 14).Value = FmtDt(n.CreatedAt);
+            wsLogs.Cell(r, 15).Value = n.Error ?? "";
             StyleDataRow(wsLogs, r, logHeaders.Length, i % 2 == 1);
         }
 
@@ -99,6 +96,8 @@ public sealed class NotifyExportService(AppDbContext db) : INotifyExportService
             ("Mã mẫu", 20),
             ("Tên mẫu", 30),
             ("Kênh", 12),
+            ("Phân loại", 14),
+            ("Phiên bản", 10),
             ("Tiêu đề", 32),
             ("Nội dung mẫu", 50),
             ("Trạng thái", 15),
@@ -114,10 +113,12 @@ public sealed class NotifyExportService(AppDbContext db) : INotifyExportService
             wsTpl.Cell(r, 2).Value = t.Code;
             wsTpl.Cell(r, 3).Value = t.Name;
             wsTpl.Cell(r, 4).Value = Ui.Chan(t.Channel).text;
-            wsTpl.Cell(r, 5).Value = t.Subject;
-            wsTpl.Cell(r, 6).Value = Truncate(t.Body, 500);
-            wsTpl.Cell(r, 7).Value = t.Active ? "Hoạt động" : "Tạm tắt";
-            wsTpl.Cell(r, 8).Value = FmtDt(t.CreatedAt);
+            wsTpl.Cell(r, 5).Value = t.Category;
+            wsTpl.Cell(r, 6).Value = $"v{t.Version}";
+            wsTpl.Cell(r, 7).Value = t.Subject;
+            wsTpl.Cell(r, 8).Value = Truncate(t.Body, 500);
+            wsTpl.Cell(r, 9).Value = t.Active ? "Hoạt động" : "Tạm tắt";
+            wsTpl.Cell(r, 10).Value = FmtDt(t.CreatedAt);
             StyleDataRow(wsTpl, r, tplHeaders.Length, i % 2 == 1);
         }
 
@@ -128,120 +129,182 @@ public sealed class NotifyExportService(AppDbContext db) : INotifyExportService
 
     public async Task<byte[]> ExportNotificationsPdfAsync(NotiStatus? status = null, Channel? channel = null, CancellationToken ct = default)
     {
+        var orgName = await ResolveOrgNameAsync(ct);
         var q = db.Notifications.AsNoTracking().AsQueryable();
         if (status.HasValue) q = q.Where(n => n.Status == status.Value);
         if (channel.HasValue) q = q.Where(n => n.Channel == channel.Value);
 
-        var logs = await q.OrderByDescending(n => n.Id).Take(500).ToListAsync(ct);
+        var logs = await q.OrderByDescending(n => n.Id).Take(300).ToListAsync(ct);
         var templatesCount = await db.Templates.AsNoTracking().CountAsync(ct);
 
         var total = logs.Count;
         var sent = logs.Count(n => n.Status == NotiStatus.Sent);
         var delivered = logs.Count(n => n.Status == NotiStatus.Delivered);
         var failed = logs.Count(n => n.Status == NotiStatus.Failed);
+        var totalCost = logs.Sum(n => n.UnitCostVnd);
+
         var byChannel = logs.GroupBy(n => n.Channel)
-            .Select(g => new { Channel = Ui.Chan(g.Key).text, Count = g.Count(), Delivered = g.Count(x => x.Status == NotiStatus.Delivered), Failed = g.Count(x => x.Status == NotiStatus.Failed) })
-            .OrderByDescending(x => x.Count)
+            .Select(g => $"{Ui.Chan(g.Key).text}: {g.Count()} (Nhận {g.Count(x => x.Status == NotiStatus.Delivered)}, Lỗi {g.Count(x => x.Status == NotiStatus.Failed)})")
             .ToList();
 
         var filterNotes = new List<string>();
         if (channel.HasValue) filterNotes.Add($"Kênh: {Ui.Chan(channel.Value).text}");
         if (status.HasValue) filterNotes.Add($"Trạng thái: {Ui.Stat(status.Value).text}");
-        var subtitle = filterNotes.Count > 0 ? string.Join(" · ", filterNotes) : "Tất cả kênh (Zalo / SMS / Email / Push / Webhook) & trạng thái";
+        var subtitle = $"Đơn vị: {orgName} · " + (filterNotes.Count > 0 ? string.Join(" · ", filterNotes) : "Tất cả kênh (Zalo / SMS / Email / Push / Webhook)");
 
-        var doc = Document.Create(container =>
-        {
-            container.Page(page =>
+        using var pdf = new LowMemPdfWriter(
+            "MININOTIFY HUB · BÁO CÁO ĐỐI SOÁT GỬI THÔNG BÁO ĐA KÊNH",
+            "NHẬT KÝ VẬN HÀNH & GIAO NHẬN THÔNG BÁO",
+            subtitle,
+            $"Xuất lúc: {DateTime.Now:dd/MM/yyyy HH:mm}",
+            $"MiniNotify Hub · {orgName}",
+            landscape: true);
+
+        pdf.AddKpiRow(
+        [
+            ("Tổng thông báo", total.ToString("N0", CultureInfo.InvariantCulture)),
+            ("Đã gửi (Sent)", sent.ToString("N0", CultureInfo.InvariantCulture)),
+            ("Đã nhận (Delivered)", delivered.ToString("N0", CultureInfo.InvariantCulture)),
+            ("Thất bại (Failed)", failed.ToString("N0", CultureInfo.InvariantCulture)),
+            ("Tổng cước (VNĐ)", $"{totalCost:N0}đ · {templatesCount} mẫu")
+        ]);
+
+        if (byChannel.Count > 0)
+            pdf.AddNoteBox("Phân bổ sản lượng theo kênh gửi", string.Join("   |   ", byChannel));
+
+        pdf.AddSectionHeading($"DANH SÁCH THÔNG BÁO ({logs.Count} BẢN GHI GẦN NHẤT)");
+        pdf.AddTable(
+            ["ID", "Kênh", "Người nhận", "Tiêu đề / Mẫu", "Nội dung", "Nhà CC", "Trạng thái", "Thời gian"],
+            [0.5, 0.8, 1.5, 1.6, 2.2, 0.9, 0.9, 1.1],
+            logs.Select(n =>
             {
-                page.Size(PageSizes.A4.Landscape());
-                page.Margin(22);
-                page.DefaultTextStyle(x => x.FontFamily(PdfFont).FontSize(8.5f).FontColor(Color.FromHex("#0F172A")));
-
-                page.Header().Element(c => BuildPdfHeader(c, "BÁO CÁO ĐỐI SOÁT GỬI THÔNG BÁO ĐA KÊNH", $"MiniNotify Hub · {subtitle}"));
-
-                page.Content().PaddingTop(10).Column(col =>
+                var subjOrTpl = !string.IsNullOrWhiteSpace(n.Subject) ? n.Subject : (n.TemplateName ?? "Gửi trực tiếp");
+                return (IReadOnlyList<string>)new[]
                 {
-                    col.Spacing(10);
+                    $"#{n.Id}",
+                    Ui.Chan(n.Channel).text,
+                    n.ToAddress,
+                    Truncate(subjOrTpl, 55),
+                    Truncate(n.Body, 85),
+                    n.Provider ?? "—",
+                    Ui.Stat(n.Status).text,
+                    FmtDt(n.SentAt ?? n.CreatedAt)
+                };
+            }).ToList(),
+            "Không có dữ liệu thông báo phù hợp bộ lọc.");
 
-                    col.Item().Row(row =>
-                    {
-                        row.Spacing(8);
-                        KpiBox(row.RelativeItem(), "Tổng thông báo", total.ToString("N0", CultureInfo.InvariantCulture), "#0F766E");
-                        KpiBox(row.RelativeItem(), "Đã gửi (Sent)", sent.ToString("N0", CultureInfo.InvariantCulture), "#0284C7");
-                        KpiBox(row.RelativeItem(), "Đã nhận (Delivered)", delivered.ToString("N0", CultureInfo.InvariantCulture), "#059669");
-                        KpiBox(row.RelativeItem(), "Thất bại (Failed)", failed.ToString("N0", CultureInfo.InvariantCulture), "#DC2626");
-                        KpiBox(row.RelativeItem(), "Mẫu đang quản lý", templatesCount.ToString("N0", CultureInfo.InvariantCulture), "#475569");
-                    });
+        return pdf.Finish();
+    }
 
-                    if (byChannel.Count > 0)
-                    {
-                        col.Item().Background(Color.FromHex("#F8FAFC")).Border(0.5f).BorderColor(Color.FromHex("#CBD5E1")).Padding(8).Row(r =>
-                        {
-                            r.RelativeItem().Text(t =>
-                            {
-                                t.Span("Phân bổ kênh: ").Bold().FontColor(Color.FromHex("#0F766E"));
-                                t.Span(string.Join("   |   ", byChannel.Select(x => $"{x.Channel}: {x.Count} (Nhận {x.Delivered}, Lỗi {x.Failed})")));
-                            });
-                        });
-                    }
+    public async Task<byte[]> ExportBiXlsxAsync(CancellationToken ct = default)
+    {
+        var bi = await new NotifyService(db, tenant).NotifyBiAsync();
+        using var wb = new XLWorkbook();
 
-                    col.Item().Table(table =>
-                    {
-                        table.ColumnsDefinition(cols =>
-                        {
-                            cols.ConstantColumn(34);
-                            cols.ConstantColumn(58);
-                            cols.RelativeColumn(1.4f);
-                            cols.RelativeColumn(1.6f);
-                            cols.RelativeColumn(2.1f);
-                            cols.ConstantColumn(70);
-                            cols.ConstantColumn(68);
-                            cols.ConstantColumn(86);
-                        });
+        var ws1 = wb.Worksheets.Add("ThongKe_Kenh_ChiPhi");
+        WriteHeaderRow(ws1,
+        [
+            ("Kênh gửi", 16), ("Tổng tin", 12), ("Đã gửi", 12), ("Đã nhận", 12),
+            ("Thất bại", 12), ("DLQ tồn", 12), ("Tỷ lệ tiếp nhận (%)", 18), ("Tỷ lệ giao nhận (%)", 18),
+            ("Tổng Segment", 14), ("Tổng cước (VNĐ)", 18), ("TB/tin (VNĐ)", 16)
+        ]);
+        for (int i = 0; i < bi.ByChannel.Count; i++)
+        {
+            var r = i + 2;
+            var c = bi.ByChannel[i];
+            ws1.Cell(r, 1).Value = c.Channel;
+            ws1.Cell(r, 2).Value = c.Total;
+            ws1.Cell(r, 3).Value = c.Sent;
+            ws1.Cell(r, 4).Value = c.Delivered;
+            ws1.Cell(r, 5).Value = c.Failed;
+            ws1.Cell(r, 6).Value = c.Dlq;
+            ws1.Cell(r, 7).Value = c.DeliveryRatePct;
+            ws1.Cell(r, 8).Value = c.ConfirmedRatePct;
+            ws1.Cell(r, 9).Value = c.TotalSegments;
+            ws1.Cell(r, 10).Value = c.TotalCostVnd;
+            ws1.Cell(r, 10).Style.NumberFormat.Format = "#,##0";
+            ws1.Cell(r, 11).Value = c.AvgCostVnd;
+            ws1.Cell(r, 11).Style.NumberFormat.Format = "#,##0";
+            StyleDataRow(ws1, r, 11, i % 2 == 1);
+        }
 
-                        table.Header(h =>
-                        {
-                            foreach (var hdr in new[] { "ID", "Kênh", "Người nhận", "Tiêu đề / Mẫu", "Nội dung", "Nhà CC", "Trạng thái", "Thời gian" })
-                            {
-                                h.Cell().Background(Color.FromHex("#0F766E")).Padding(5)
-                                    .Text(hdr).FontColor(Colors.White).Bold().FontSize(8);
-                            }
-                        });
+        var ws2 = wb.Worksheets.Add("PhanTich_Loi_Mau");
+        WriteHeaderRow(ws2,
+        [
+            ("Mã mẫu", 22), ("Tên mẫu", 30), ("Kênh", 12), ("Sản lượng", 12),
+            ("Thành công", 12), ("Thất bại", 12), ("Tỷ lệ đạt (%)", 14), ("Chi phí (VNĐ)", 16)
+        ]);
+        for (int i = 0; i < bi.TopTemplates.Count; i++)
+        {
+            var r = i + 2;
+            var t = bi.TopTemplates[i];
+            ws2.Cell(r, 1).Value = t.Code;
+            ws2.Cell(r, 2).Value = t.Name;
+            ws2.Cell(r, 3).Value = t.Channel;
+            ws2.Cell(r, 4).Value = t.Volume;
+            ws2.Cell(r, 5).Value = t.Delivered;
+            ws2.Cell(r, 6).Value = t.Failed;
+            ws2.Cell(r, 7).Value = t.DeliveryRatePct;
+            ws2.Cell(r, 8).Value = t.TotalCostVnd;
+            ws2.Cell(r, 8).Style.NumberFormat.Format = "#,##0";
+            StyleDataRow(ws2, r, 8, i % 2 == 1);
+        }
 
-                        if (logs.Count == 0)
-                        {
-                            table.Cell().ColumnSpan(8).Padding(12).AlignCenter().Text("Không có dữ liệu thông báo phù hợp bộ lọc.").Italic().FontColor(Color.FromHex("#64748B"));
-                        }
+        using var ms = new MemoryStream();
+        wb.SaveAs(ms);
+        return ms.ToArray();
+    }
 
-                        for (var i = 0; i < logs.Count; i++)
-                        {
-                            var n = logs[i];
-                            var bg = i % 2 == 1 ? Color.FromHex("#F8FAFC") : Colors.White;
-                            var subjOrTpl = !string.IsNullOrWhiteSpace(n.Subject) ? n.Subject : (n.TemplateName ?? "Gửi trực tiếp");
-                            var cells = new[]
-                            {
-                                $"#{n.Id}",
-                                Ui.Chan(n.Channel).text,
-                                n.ToAddress,
-                                Truncate(subjOrTpl, 60),
-                                Truncate(n.Body, 95),
-                                n.Provider ?? "—",
-                                Ui.Stat(n.Status).text,
-                                FmtDt(n.SentAt ?? n.CreatedAt)
-                            };
-                            foreach (var val in cells)
-                            {
-                                table.Cell().Background(bg).BorderBottom(0.5f).BorderColor(Color.FromHex("#E2E8F0")).Padding(4).Text(val).FontSize(8);
-                            }
-                        }
-                    });
-                });
+    public async Task<byte[]> ExportBiPdfAsync(CancellationToken ct = default)
+    {
+        var orgName = await ResolveOrgNameAsync(ct);
+        var bi = await new NotifyService(db, tenant).NotifyBiAsync();
 
-                page.Footer().Element(BuildPdfFooter);
-            });
-        });
+        using var pdf = new LowMemPdfWriter(
+            "MININOTIFY BI · PHÂN TÍCH TỶ LỆ GIAO NHẬN & CHI PHÍ VIỄN THÔNG",
+            "BÁO CÁO HIỆU SUẤT ĐA KÊNH, AUTO-FALLBACK & CHI PHÍ ZNS / SMS / EMAIL",
+            $"Đơn vị: {orgName} · Tổng tin: {bi.Total} · Tỷ lệ tiếp nhận: {bi.AcceptanceRatePct:0.0}%",
+            $"Xuất lúc: {DateTime.Now:dd/MM/yyyy HH:mm}",
+            $"MiniNotify BI · {orgName}",
+            landscape: true);
 
-        return doc.GeneratePdf();
+        pdf.AddKpiRow(
+        [
+            ("Tỷ lệ tiếp nhận", $"{bi.AcceptanceRatePct:0.0}%"),
+            ("Đã xác nhận (Delivered)", $"{bi.ConfirmedDeliveryRatePct:0.0}% ({bi.Delivered})"),
+            ("Fallback Rescue", $"{bi.FallbackRescueRatePct:0.0}% ({bi.FallbackDeliveredCount}/{bi.FallbackCount})"),
+            ("Tổng cước viễn thông", $"{bi.TotalCostVnd:N0}đ (TB {bi.AvgCostVnd:N0}đ)"),
+            ("Tiết kiệm ZNS vs SMS", $"{bi.ZnsSavingsVnd:N0}đ")
+        ]);
+
+        pdf.AddNoteBox(
+            "So sánh cơ cấu chi phí SMS/ZNS vs Email/Khác",
+            $"Kênh SMS & Zalo ZNS: {bi.SmsZnsCount} tin — Chi phí: {bi.SmsZnsCostVnd:N0}đ | Kênh Email/Push/Webhook: {bi.EmailOtherCount} tin — Chi phí: {bi.EmailOtherCostVnd:N0}đ | DLQ tồn chưa xử lý: {bi.DlqActiveCount} bản ghi.");
+
+        pdf.AddSectionHeading("1. HIỆU SUẤT & CHI PHÍ THEO TỪNG KÊNH GỬI");
+        pdf.AddTable(
+            ["Kênh", "Tổng tin", "Sent", "Delivered", "Failed", "DLQ", "Đạt (%)", "Segments", "Tổng cước", "TB/tin"],
+            [1.0, 0.8, 0.7, 0.8, 0.7, 0.6, 0.8, 0.8, 1.1, 0.9],
+            bi.ByChannel.Select(c => (IReadOnlyList<string>)new[]
+            {
+                c.Channel, c.Total.ToString(), c.Sent.ToString(), c.Delivered.ToString(), c.Failed.ToString(),
+                c.Dlq.ToString(), $"{c.DeliveryRatePct:0.0}%", c.TotalSegments.ToString(),
+                $"{c.TotalCostVnd:N0}đ", $"{c.AvgCostVnd:N0}đ"
+            }).ToList());
+
+        if (bi.ErrorReasons.Count > 0)
+        {
+            pdf.AddSectionHeading("2. THỐNG KÊ NGUYÊN NHÂN LỖI & BOUNCE");
+            pdf.AddTable(
+                ["Kênh", "Mã lỗi", "Nguyên nhân lỗi chi tiết", "Số lượng"],
+                [1.0, 0.8, 3.6, 0.8],
+                bi.ErrorReasons.Select(e => (IReadOnlyList<string>)new[]
+                {
+                    e.Channel, e.Code, e.Reason, e.Count.ToString()
+                }).ToList());
+        }
+
+        return pdf.Finish();
     }
 
     public byte[] ExportTableXlsx(TableExportRequest req)
@@ -281,60 +344,29 @@ public sealed class NotifyExportService(AppDbContext db) : INotifyExportService
         var subtitle = string.IsNullOrWhiteSpace(req.Subtitle) ? $"Tổng cộng {rows.Count} bản ghi" : req.Subtitle.Trim();
         var landscape = !string.Equals(req.Orientation, "portrait", StringComparison.OrdinalIgnoreCase);
 
-        var doc = Document.Create(container =>
-        {
-            container.Page(page =>
-            {
-                page.Size(landscape ? PageSizes.A4.Landscape() : PageSizes.A4);
-                page.Margin(22);
-                page.DefaultTextStyle(x => x.FontFamily(PdfFont).FontSize(8.5f).FontColor(Color.FromHex("#0F172A")));
+        using var pdf = new LowMemPdfWriter(
+            "MININOTIFY HUB · XUẤT DỮ LIỆU BẢNG",
+            title.ToUpperInvariant(),
+            subtitle,
+            $"Xuất lúc: {DateTime.Now:dd/MM/yyyy HH:mm}",
+            "MiniNotify Omnichannel Hub",
+            landscape);
 
-                page.Header().Element(c => BuildPdfHeader(c, title, subtitle));
+        var headers = cols.Select(c => c.Header).ToArray();
+        var weights = cols.Select(c => (double)Math.Clamp(c.Width, 8, 50)).ToArray();
+        var strRows = rows
+            .Select(r => (IReadOnlyList<string>)cols.Select(c => Truncate(FormatVal(GetCellValue(r, c.Key)), 140)).ToArray())
+            .ToList();
 
-                page.Content().PaddingTop(10).Table(table =>
-                {
-                    table.ColumnsDefinition(def =>
-                    {
-                        foreach (var col in cols)
-                        {
-                            def.RelativeColumn(Math.Clamp(col.Width, 8, 50));
-                        }
-                    });
+        pdf.AddTable(headers, weights, strRows, "Không có dữ liệu để xuất.");
+        return pdf.Finish();
+    }
 
-                    table.Header(h =>
-                    {
-                        foreach (var col in cols)
-                        {
-                            var cell = h.Cell().Background(Color.FromHex("#0F766E")).Padding(5);
-                            var txt = cell.Text(col.Header).FontColor(Colors.White).Bold().FontSize(8);
-                            if (string.Equals(col.Align, "right", StringComparison.OrdinalIgnoreCase)) txt.AlignRight();
-                        }
-                    });
-
-                    if (rows.Count == 0)
-                    {
-                        table.Cell().ColumnSpan((uint)Math.Max(1, cols.Count)).Padding(14).AlignCenter()
-                            .Text("Không có dữ liệu để xuất.").Italic().FontColor(Color.FromHex("#64748B"));
-                    }
-
-                    for (var i = 0; i < rows.Count; i++)
-                    {
-                        var bg = i % 2 == 1 ? Color.FromHex("#F8FAFC") : Colors.White;
-                        for (var c = 0; c < cols.Count; c++)
-                        {
-                            var val = FormatVal(GetCellValue(rows[i], cols[c].Key));
-                            var cell = table.Cell().Background(bg).BorderBottom(0.5f).BorderColor(Color.FromHex("#E2E8F0")).Padding(4);
-                            var txt = cell.Text(Truncate(val, 140)).FontSize(8);
-                            if (string.Equals(cols[c].Align, "right", StringComparison.OrdinalIgnoreCase)) txt.AlignRight();
-                        }
-                    }
-                });
-
-                page.Footer().Element(BuildPdfFooter);
-            });
-        });
-
-        return doc.GeneratePdf();
+    private async Task<string> ResolveOrgNameAsync(CancellationToken ct)
+    {
+        if (tenant == null) return "MiniNotify Hub";
+        var org = await db.Orgs.AsNoTracking().FirstOrDefaultAsync(o => o.Id == tenant.OrgId, ct);
+        return org?.Name ?? "MiniNotify Hub";
     }
 
     private static void WriteHeaderRow(IXLWorksheet ws, (string Title, double Width)[] headers)
@@ -368,51 +400,6 @@ public sealed class NotifyExportService(AppDbContext db) : INotifyExportService
         }
     }
 
-    private static void BuildPdfHeader(IContainer container, string title, string subtitle)
-    {
-        container.Column(col =>
-        {
-            col.Item().Background(Color.FromHex("#0F766E")).Padding(10).Row(r =>
-            {
-                r.RelativeItem().Column(left =>
-                {
-                    left.Item().Text(title).FontColor(Colors.White).Bold().FontSize(13);
-                    left.Item().PaddingTop(2).Text(subtitle).FontColor(Color.FromHex("#CCFBF1")).FontSize(8.5f);
-                });
-                r.ConstantItem(150).AlignRight().AlignMiddle().Column(right =>
-                {
-                    right.Item().AlignRight().Text("MiniNotify Hub").FontColor(Colors.White).Bold().FontSize(9);
-                    right.Item().AlignRight().Text($"Xuất lúc: {DateTime.Now:dd/MM/yyyy HH:mm}").FontColor(Color.FromHex("#CCFBF1")).FontSize(7.5f);
-                });
-            });
-        });
-    }
-
-    private static void BuildPdfFooter(IContainer container)
-    {
-        container.PaddingTop(6).BorderTop(0.5f).BorderColor(Color.FromHex("#CBD5E1")).Row(row =>
-        {
-            row.RelativeItem().Text($"MiniNotify · Xuất báo cáo tự động ({DateTime.Now:dd/MM/yyyy HH:mm:ss})").FontSize(7.5f).FontColor(Color.FromHex("#64748B"));
-            row.ConstantItem(90).AlignRight().Text(t =>
-            {
-                t.DefaultTextStyle(s => s.FontSize(7.5f).FontColor(Color.FromHex("#64748B")));
-                t.Span("Trang ");
-                t.CurrentPageNumber();
-                t.Span(" / ");
-                t.TotalPages();
-            });
-        });
-    }
-
-    private static void KpiBox(IContainer container, string label, string value, string accentHex)
-    {
-        container.Border(0.75f).BorderColor(Color.FromHex("#CBD5E1")).Background(Color.FromHex("#FFFFFF")).Padding(7).Column(c =>
-        {
-            c.Item().Text(label).FontSize(7.5f).FontColor(Color.FromHex("#64748B"));
-            c.Item().PaddingTop(2).Text(value).FontSize(13).Bold().FontColor(Color.FromHex(accentHex));
-        });
-    }
-
     private static List<ExportColumnDto> ResolveColumns(TableExportRequest req)
     {
         if (req.Columns is { Count: > 0 }) return req.Columns;
@@ -435,18 +422,18 @@ public sealed class NotifyExportService(AppDbContext db) : INotifyExportService
     private static void SetCellValue(IXLCell cell, object? raw)
     {
         if (raw is null) { cell.Value = ""; return; }
-        if (raw is System.Text.Json.JsonElement je)
+        if (raw is JsonElement je)
         {
             switch (je.ValueKind)
             {
-                case System.Text.Json.JsonValueKind.Number when je.TryGetDouble(out var d):
+                case JsonValueKind.Number when je.TryGetDouble(out var d):
                     cell.Value = d; return;
-                case System.Text.Json.JsonValueKind.True:
+                case JsonValueKind.True:
                     cell.Value = "Có"; return;
-                case System.Text.Json.JsonValueKind.False:
+                case JsonValueKind.False:
                     cell.Value = "Không"; return;
-                case System.Text.Json.JsonValueKind.Null:
-                case System.Text.Json.JsonValueKind.Undefined:
+                case JsonValueKind.Null:
+                case JsonValueKind.Undefined:
                     cell.Value = ""; return;
                 default:
                     cell.Value = Truncate(je.ToString(), 500); return;
@@ -463,13 +450,13 @@ public sealed class NotifyExportService(AppDbContext db) : INotifyExportService
     private static string FormatVal(object? raw)
     {
         if (raw is null) return "—";
-        if (raw is System.Text.Json.JsonElement je)
+        if (raw is JsonElement je)
         {
             return je.ValueKind switch
             {
-                System.Text.Json.JsonValueKind.Null or System.Text.Json.JsonValueKind.Undefined => "—",
-                System.Text.Json.JsonValueKind.True => "Có",
-                System.Text.Json.JsonValueKind.False => "Không",
+                JsonValueKind.Null or JsonValueKind.Undefined => "—",
+                JsonValueKind.True => "Có",
+                JsonValueKind.False => "Không",
                 _ => je.ToString()
             };
         }

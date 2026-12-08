@@ -25,6 +25,20 @@ public class ExportController(INotifyExportService exportSvc) : ControllerBase
         return File(bytes, PdfMime, $"bao-cao-thong-bao-{DateTime.Now:yyyyMMdd-HHmm}.pdf");
     }
 
+    [HttpGet("bi.xlsx")]
+    public async Task<IActionResult> BiXlsx(CancellationToken ct)
+    {
+        var bytes = await exportSvc.ExportBiXlsxAsync(ct);
+        return File(bytes, XlsxMime, $"MiniNotify-BI-{DateTime.Now:yyyyMMdd}.xlsx");
+    }
+
+    [HttpGet("bi.pdf")]
+    public async Task<IActionResult> BiPdf(CancellationToken ct)
+    {
+        var bytes = await exportSvc.ExportBiPdfAsync(ct);
+        return File(bytes, PdfMime, $"MiniNotify-BI-{DateTime.Now:yyyyMMdd}.pdf");
+    }
+
     [HttpPost("table.xlsx")]
     public IActionResult TableXlsx([FromBody] TableExportRequest req)
     {
