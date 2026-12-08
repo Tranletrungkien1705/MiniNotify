@@ -1,3 +1,5 @@
+using System.Security.Cryptography;
+using System.Text;
 using Microsoft.EntityFrameworkCore;
 using MiniNotify.Models;
 
@@ -435,6 +437,74 @@ public static class Seeder
             );
             await db.SaveChangesAsync();
         }
+
+        // Backfill Wave 2-3: Audience Segments, Contacts, Campaigns, A/B Tests, Provider Health & Webhook Logs
+        if (!await db.AudienceSegments.IgnoreQueryFilters().AnyAsync(s => s.OrgId == orgId))
+        {
+            var segVip = new AudienceSegment { OrgId = orgId, Code = "SEG-VIP-COD", Name = "Khách hàng VIP COD & VietQR Q4/2026", Description = "Đơn COD >= 500k nhận ưu đãi chuyển khoản VietQR", FilterRuleJson = "{\"minOrderVnd\":500000,\"optInZalo\":true}", EstimatedContacts = 5 };
+            var segVat = new AudienceSegment { OrgId = orgId, Code = "SEG-KT-QINVOICE", Name = "Kế toán Doanh nghiệp nhận HĐĐT QinvoiceLite", Description = "Nhận thông báo phát hành HĐĐT TT78 2.1.0", FilterRuleJson = "{\"channel\":\"Email\",\"role\":\"Accountant\"}", EstimatedContacts = 3 };
+            var segKoc = new AudienceSegment { OrgId = orgId, Code = "SEG-KOC-2026", Name = "Mạng lưới KOC & Đối tác Affiliate VN", Description = "Đối soát hoa hồng định kỳ mùng 10 hàng tháng", FilterRuleJson = "{\"tier\":\"KOC\",\"active\":true}", EstimatedContacts = 2 };
+            db.AudienceSegments.AddRange(segVip, segVat, segKoc);
+            await db.SaveChangesAsync();
+
+            db.AudienceContacts.AddRange(
+                new AudienceContact { OrgId = orgId, SegmentId = segVip.Id, FullName = "Nguyễn Hoàng Nam", Phone = "0903112233", Email = "nam.nh@dongdo.vn", Tags = "vip,cod", OptInZalo = true, OptInSms = true, OptInEmail = true },
+                new AudienceContact { OrgId = orgId, SegmentId = segVip.Id, FullName = "Trần Minh Anh", Phone = "0912889900", Email = "anh.tm@retailvn.vn", Tags = "vip,vietqr", OptInZalo = true, OptInSms = true, OptInEmail = true },
+                new AudienceContact { OrgId = orgId, SegmentId = segVip.Id, FullName = "Phạm Bảo Ngọc", Phone = "0934112201", Email = "ngoc.pb@saigon.vn", Tags = "cod,qr", OptInZalo = true, OptInSms = true, OptInEmail = false },
+                new AudienceContact { OrgId = orgId, SegmentId = segVip.Id, FullName = "Lê Thị Hương", Phone = "0988776655", Email = "huong.lt@shop.vn", Tags = "dnc", OptInZalo = false, OptInSms = false, OptInEmail = false, IsSuppressed = true },
+                new AudienceContact { OrgId = orgId, SegmentId = segVat.Id, FullName = "Kế toán CP Sao Việt", Phone = "0902334455", Email = "ketoan@saoviet-trans.vn", Tags = "vat,b2b", OptInZalo = true, OptInSms = true, OptInEmail = true },
+                new AudienceContact { OrgId = orgId, SegmentId = segVat.Id, FullName = "Tài chính An Phát", Phone = "0919667788", Email = "finance@anphatlog.vn", Tags = "vat,b2b", OptInZalo = true, OptInSms = false, OptInEmail = true },
+                new AudienceContact { OrgId = orgId, SegmentId = segKoc.Id, FullName = "Đặng Thu Trang (KOC)", Phone = "0937998811", Email = "trang.koc@creator.vn", Tags = "koc,affiliate", OptInZalo = true, OptInSms = true, OptInEmail = true },
+                new AudienceContact { OrgId = orgId, SegmentId = segKoc.Id, FullName = "Huỳnh Minh Khôi (KOC)", Phone = "0906771122", Email = "khoi.hm@creator.vn", Tags = "koc,warranty", OptInZalo = true, OptInSms = true, OptInEmail = true }
+            );
+
+            db.Campaigns.AddRange(
+                new Campaign { OrgId = orgId, Code = "CMP-2604-COD", Name = "Nhắc chuyển VietQR giảm 15k đơn COD", SegmentId = segVip.Id, TemplateCode = "ZNS_COD_CONFIRM", Channel = Channel.Zalo, Status = "Completed", RespectQuietHours = true, TotalTargetCount = 4, SentCount = 3, DeliveredCount = 3, FailedCount = 0, EstimatedCostVnd = 880m, ActualCostVnd = 660m, StartedAt = now.AddHours(-6), CompletedAt = now.AddHours(-5) },
+                new Campaign { OrgId = orgId, Code = "CMP-2604-VAT", Name = "Gửi đối soát HĐĐT cuối kỳ Q4/2026", SegmentId = segVat.Id, TemplateCode = "EMAIL_VAT_QINVOICE", Channel = Channel.Email, Status = "Scheduled", ScheduledAt = now.AddDays(1).Date.AddHours(8), RespectQuietHours = true, TotalTargetCount = 2, EstimatedCostVnd = 50m },
+                new Campaign { OrgId = orgId, Code = "CMP-2605-KOC", Name = "Thông báo chi trả hoa hồng KOC tháng 12", SegmentId = segKoc.Id, TemplateCode = "ZNS_KOC_PAYOUT", Channel = Channel.Zalo, Status = "Draft", RespectQuietHours = true, TotalTargetCount = 2, EstimatedCostVnd = 440m }
+            );
+            await db.SaveChangesAsync();
+        }
+
+        if (!await db.AbTemplateTests.IgnoreQueryFilters().AnyAsync(x => x.OrgId == orgId))
+        {
+            db.AbTemplateTests.AddRange(
+                new AbTemplateTest { OrgId = orgId, Code = "AB-COD-ZNS-26", Name = "Tối ưu ZNS Xác nhận COD vs Giao hàng QR", EventType = "COD_CONFIRM", Channel = Channel.Zalo, VariantATemplateCode = "ZNS_COD_CONFIRM", VariantBTemplateCode = "ZNS_DELIVERED_QR", SplitPctA = 50, SentA = 120, DeliveredA = 114, ClickedA = 46, SentB = 120, DeliveredB = 117, ClickedB = 61, WinnerVariant = "B", Status = "Completed" },
+                new AbTemplateTest { OrgId = orgId, Code = "AB-VAT-SUBJECT-26", Name = "Tiêu đề Email HĐĐT TT78 vs Báo giá B2B", EventType = "VAT_INVOICE", Channel = Channel.Email, VariantATemplateCode = "EMAIL_VAT_QINVOICE", VariantBTemplateCode = "EMAIL_B2B_QUOTE", SplitPctA = 50, SentA = 80, DeliveredA = 78, ClickedA = 39, SentB = 80, DeliveredB = 75, ClickedB = 28, WinnerVariant = "A", Status = "Running" }
+            );
+            await db.SaveChangesAsync();
+        }
+
+        if (!await db.ProviderHealths.IgnoreQueryFilters().AnyAsync(x => x.OrgId == orgId))
+        {
+            db.ProviderHealths.AddRange(
+                new ProviderHealth { OrgId = orgId, ProviderCode = "ZaloOA", Channel = Channel.Zalo, CircuitState = "Closed", SlaTargetMs = 1200, AvgLatencyMs = 215, SuccessRatePct = 98.4, FailureCount = 1, LastErrorCode = "-124", LastErrorReason = "Thuê bao chưa bật Zalo OA" },
+                new ProviderHealth { OrgId = orgId, ProviderCode = "SMSBrand", Channel = Channel.Sms, CircuitState = "Closed", SlaTargetMs = 1800, AvgLatencyMs = 430, SuccessRatePct = 99.1, FailureCount = 0 },
+                new ProviderHealth { OrgId = orgId, ProviderCode = "SMTP", Channel = Channel.Email, CircuitState = "Closed", SlaTargetMs = 2500, AvgLatencyMs = 310, SuccessRatePct = 97.8, FailureCount = 1, LastErrorCode = "550", LastErrorReason = "Hard bounce domain" },
+                new ProviderHealth { OrgId = orgId, ProviderCode = "FCM", Channel = Channel.Push, CircuitState = "Closed", SlaTargetMs = 800, AvgLatencyMs = 95, SuccessRatePct = 96.5, FailureCount = 1, LastErrorCode = "410", LastErrorReason = "Device token hết hạn" },
+                new ProviderHealth { OrgId = orgId, ProviderCode = "WebhookHTTP", Channel = Channel.Webhook, CircuitState = "HalfOpen", SlaTargetMs = 2000, AvgLatencyMs = 680, SuccessRatePct = 91.2, FailureCount = 3, LastFailureAt = now.AddMinutes(-10), LastErrorCode = "504", LastErrorReason = "Gateway timeout 3PL" }
+            );
+            await db.SaveChangesAsync();
+        }
+
+        if (!await db.WebhookEventLogs.IgnoreQueryFilters().AnyAsync(x => x.OrgId == orgId))
+        {
+            static string HmacHex(string payload, string secret)
+            {
+                using var h = new HMACSHA256(Encoding.UTF8.GetBytes(secret));
+                return Convert.ToHexString(h.ComputeHash(Encoding.UTF8.GetBytes(payload))).ToLowerInvariant();
+            }
+            const string demoSecret = "whsec_mininotify_demo_2026";
+            var p1 = "{\"event\":\"notification.delivered\",\"orderCode\":\"DH-2604-1012\",\"channel\":\"Zalo\",\"costVnd\":220}";
+            var p2 = "{\"event\":\"shipment.delivered\",\"trackingNo\":\"VTP-8821004\",\"status\":\"DELIVERED\"}";
+            var p3 = "{\"event\":\"invoice.bounced\",\"invoiceNo\":\"1C26TAA-00000184\",\"code\":\"550\"}";
+            db.WebhookEventLogs.AddRange(
+                new WebhookEventLog { OrgId = orgId, TargetUrl = "https://oms.minishop.vn/hooks/3pl", EventType = "notification.delivered", PayloadJson = p1, SignatureHex = HmacHex(p1, demoSecret), Verified = true, HttpStatus = 200, AttemptCount = 1, ResponseBody = "{\"ok\":true}", CreatedAt = now.AddMinutes(-35) },
+                new WebhookEventLog { OrgId = orgId, TargetUrl = "https://legacy-3pl.invalid/webhook", EventType = "shipment.delivered", PayloadJson = p2, SignatureHex = HmacHex(p2, demoSecret), Verified = true, HttpStatus = 504, AttemptCount = 3, ResponseBody = "504 Gateway Timeout (Chờ Replay)", CreatedAt = now.AddMinutes(-12) },
+                new WebhookEventLog { OrgId = orgId, TargetUrl = "https://qinvoice.vinacore.vn/hooks/bounce", EventType = "invoice.bounced", PayloadJson = p3, SignatureHex = HmacHex(p3, demoSecret), Verified = true, HttpStatus = 200, AttemptCount = 1, ResponseBody = "{\"synced\":true}", CreatedAt = now.AddMinutes(-22) }
+            );
+            await db.SaveChangesAsync();
+        }
     }
 
     private static async Task MigrateSqliteAutoAsync(AppDbContext db)
@@ -470,12 +540,34 @@ public static class Seeder
             "ALTER TABLE \"Notifications\" ADD COLUMN \"UnitCostVnd\" TEXT NOT NULL DEFAULT '0'",
             "ALTER TABLE \"Notifications\" ADD COLUMN \"FallbackUsed\" INTEGER NOT NULL DEFAULT 0",
             "ALTER TABLE \"Notifications\" ADD COLUMN \"FallbackFromChannel\" INTEGER NULL",
-            "ALTER TABLE \"Notifications\" ADD COLUMN \"ParentNotificationId\" INTEGER NULL"
+            "ALTER TABLE \"Notifications\" ADD COLUMN \"ParentNotificationId\" INTEGER NULL",
+            "ALTER TABLE \"Notifications\" ADD COLUMN \"CampaignId\" INTEGER NULL",
+            "CREATE TABLE IF NOT EXISTS \"AudienceSegments\" (\"Id\" INTEGER PRIMARY KEY AUTOINCREMENT, \"OrgId\" TEXT NOT NULL, \"Code\" TEXT NOT NULL DEFAULT '', \"Name\" TEXT NOT NULL DEFAULT '', \"FilterRuleJson\" TEXT NOT NULL DEFAULT '{}', \"Description\" TEXT NULL, \"EstimatedContacts\" INTEGER NOT NULL DEFAULT 0, \"CreatedAt\" TEXT NOT NULL DEFAULT '2026-01-01')",
+            "CREATE TABLE IF NOT EXISTS \"AudienceContacts\" (\"Id\" INTEGER PRIMARY KEY AUTOINCREMENT, \"OrgId\" TEXT NOT NULL, \"SegmentId\" INTEGER NOT NULL, \"FullName\" TEXT NOT NULL DEFAULT '', \"Phone\" TEXT NULL, \"Email\" TEXT NULL, \"DeviceToken\" TEXT NULL, \"Tags\" TEXT NOT NULL DEFAULT '', \"OptInZalo\" INTEGER NOT NULL DEFAULT 1, \"OptInSms\" INTEGER NOT NULL DEFAULT 1, \"OptInEmail\" INTEGER NOT NULL DEFAULT 1, \"IsSuppressed\" INTEGER NOT NULL DEFAULT 0, \"CreatedAt\" TEXT NOT NULL DEFAULT '2026-01-01')",
+            "CREATE TABLE IF NOT EXISTS \"Campaigns\" (\"Id\" INTEGER PRIMARY KEY AUTOINCREMENT, \"OrgId\" TEXT NOT NULL, \"Code\" TEXT NOT NULL DEFAULT '', \"Name\" TEXT NOT NULL DEFAULT '', \"SegmentId\" INTEGER NULL, \"TemplateCode\" TEXT NOT NULL DEFAULT '', \"Channel\" INTEGER NOT NULL DEFAULT 2, \"Status\" TEXT NOT NULL DEFAULT 'Draft', \"ScheduledAt\" TEXT NULL, \"RespectQuietHours\" INTEGER NOT NULL DEFAULT 1, \"TotalTargetCount\" INTEGER NOT NULL DEFAULT 0, \"SentCount\" INTEGER NOT NULL DEFAULT 0, \"DeliveredCount\" INTEGER NOT NULL DEFAULT 0, \"FailedCount\" INTEGER NOT NULL DEFAULT 0, \"EstimatedCostVnd\" TEXT NOT NULL DEFAULT '0', \"ActualCostVnd\" TEXT NOT NULL DEFAULT '0', \"CreatedAt\" TEXT NOT NULL DEFAULT '2026-01-01', \"StartedAt\" TEXT NULL, \"CompletedAt\" TEXT NULL)",
+            "CREATE TABLE IF NOT EXISTS \"AbTemplateTests\" (\"Id\" INTEGER PRIMARY KEY AUTOINCREMENT, \"OrgId\" TEXT NOT NULL, \"Code\" TEXT NOT NULL DEFAULT '', \"Name\" TEXT NOT NULL DEFAULT '', \"EventType\" TEXT NOT NULL DEFAULT '', \"Channel\" INTEGER NOT NULL DEFAULT 2, \"VariantATemplateCode\" TEXT NOT NULL DEFAULT '', \"VariantBTemplateCode\" TEXT NOT NULL DEFAULT '', \"SplitPctA\" INTEGER NOT NULL DEFAULT 50, \"SentA\" INTEGER NOT NULL DEFAULT 0, \"DeliveredA\" INTEGER NOT NULL DEFAULT 0, \"ClickedA\" INTEGER NOT NULL DEFAULT 0, \"SentB\" INTEGER NOT NULL DEFAULT 0, \"DeliveredB\" INTEGER NOT NULL DEFAULT 0, \"ClickedB\" INTEGER NOT NULL DEFAULT 0, \"WinnerVariant\" TEXT NULL, \"Status\" TEXT NOT NULL DEFAULT 'Draft', \"CreatedAt\" TEXT NOT NULL DEFAULT '2026-01-01')",
+            "CREATE TABLE IF NOT EXISTS \"ProviderHealths\" (\"Id\" INTEGER PRIMARY KEY AUTOINCREMENT, \"OrgId\" TEXT NOT NULL, \"ProviderCode\" TEXT NOT NULL DEFAULT '', \"Channel\" INTEGER NOT NULL DEFAULT 0, \"CircuitState\" TEXT NOT NULL DEFAULT 'Closed', \"SlaTargetMs\" INTEGER NOT NULL DEFAULT 1500, \"AvgLatencyMs\" INTEGER NOT NULL DEFAULT 200, \"SuccessRatePct\" REAL NOT NULL DEFAULT 99.0, \"FailureCount\" INTEGER NOT NULL DEFAULT 0, \"LastFailureAt\" TEXT NULL, \"LastErrorCode\" TEXT NULL, \"LastErrorReason\" TEXT NULL, \"TrippedAt\" TEXT NULL, \"UpdatedAt\" TEXT NOT NULL DEFAULT '2026-01-01')",
+            "CREATE TABLE IF NOT EXISTS \"WebhookEventLogs\" (\"Id\" INTEGER PRIMARY KEY AUTOINCREMENT, \"OrgId\" TEXT NOT NULL, \"TargetUrl\" TEXT NOT NULL DEFAULT '', \"EventType\" TEXT NOT NULL DEFAULT '', \"PayloadJson\" TEXT NOT NULL DEFAULT '{}', \"SignatureHex\" TEXT NOT NULL DEFAULT '', \"Verified\" INTEGER NOT NULL DEFAULT 0, \"HttpStatus\" INTEGER NOT NULL DEFAULT 200, \"AttemptCount\" INTEGER NOT NULL DEFAULT 1, \"ResponseBody\" TEXT NULL, \"CreatedAt\" TEXT NOT NULL DEFAULT '2026-01-01', \"ReplayedAt\" TEXT NULL)"
         };
-        foreach (var s in sql)
+        var conn = db.Database.GetDbConnection();
+        var wasOpen = conn.State == System.Data.ConnectionState.Open;
+        if (!wasOpen) await conn.OpenAsync();
+        try
         {
-            try { await db.Database.ExecuteSqlRawAsync(s); }
-            catch (Exception ex) { Serilog.Log.Debug("MigrateSqliteAutoAsync skipped: {Msg}", ex.Message); }
+            foreach (var s in sql)
+            {
+                try
+                {
+                    await using var cmd = conn.CreateCommand();
+                    cmd.CommandText = s;
+                    await cmd.ExecuteNonQueryAsync();
+                }
+                catch (Exception ex) { Serilog.Log.Debug("MigrateSqliteAutoAsync skipped: {Msg}", ex.Message); }
+            }
+        }
+        finally
+        {
+            if (!wasOpen) await conn.CloseAsync();
         }
     }
 
@@ -483,7 +575,7 @@ public static class Seeder
     {
         if (!db.Database.IsNpgsql()) return;
         var def = TenantContext.DefaultOrgId;
-        var tables = new[] { "Templates", "Notifications", "TemplateVersions", "RoutingRules" };
+        var tables = new[] { "Templates", "Notifications", "TemplateVersions", "RoutingRules", "AudienceSegments", "AudienceContacts", "Campaigns", "AbTemplateTests", "ProviderHealths", "WebhookEventLogs" };
         var sql = new List<string>
         {
             "CREATE SCHEMA IF NOT EXISTS mininotify",
@@ -520,7 +612,18 @@ public static class Seeder
             "ALTER TABLE mininotify.\"Notifications\" ADD COLUMN IF NOT EXISTS \"ParentNotificationId\" integer NULL",
             $"CREATE TABLE IF NOT EXISTS mininotify.\"TemplateVersions\" (\"Id\" serial PRIMARY KEY, \"OrgId\" uuid NOT NULL DEFAULT '{def}', \"TemplateId\" integer NOT NULL, \"Version\" integer NOT NULL DEFAULT 1, \"Subject\" text NOT NULL DEFAULT '', \"Body\" text NOT NULL DEFAULT '', \"ChangeNote\" text NULL, \"ChangedBy\" text NOT NULL DEFAULT 'System', \"IsPublished\" boolean NOT NULL DEFAULT true, \"CreatedAt\" timestamp NOT NULL DEFAULT now())",
             $"CREATE TABLE IF NOT EXISTS mininotify.\"RoutingRules\" (\"Id\" serial PRIMARY KEY, \"OrgId\" uuid NOT NULL DEFAULT '{def}', \"Code\" text NOT NULL DEFAULT '', \"Name\" text NOT NULL DEFAULT '', \"EventType\" text NOT NULL DEFAULT '*', \"Priority\" integer NOT NULL DEFAULT 10, \"PrimaryChannel\" integer NOT NULL DEFAULT 2, \"FallbackChain\" text NOT NULL DEFAULT 'Zalo -> SMS -> Email', \"FallbackTemplateCode\" text NULL, \"MaxRetries\" integer NOT NULL DEFAULT 3, \"CostPerPrimaryVnd\" numeric(18,2) NOT NULL DEFAULT 220, \"CostPerFallbackVnd\" numeric(18,2) NOT NULL DEFAULT 850, \"Active\" boolean NOT NULL DEFAULT true, \"UpdatedAt\" timestamp NOT NULL DEFAULT now())",
-            "CREATE UNIQUE INDEX IF NOT EXISTS \"IX_RoutingRules_OrgId_Code\" ON mininotify.\"RoutingRules\" (\"OrgId\", \"Code\")"
+            "CREATE UNIQUE INDEX IF NOT EXISTS \"IX_RoutingRules_OrgId_Code\" ON mininotify.\"RoutingRules\" (\"OrgId\", \"Code\")",
+            "ALTER TABLE mininotify.\"Notifications\" ADD COLUMN IF NOT EXISTS \"CampaignId\" integer NULL",
+            $"CREATE TABLE IF NOT EXISTS mininotify.\"AudienceSegments\" (\"Id\" serial PRIMARY KEY, \"OrgId\" uuid NOT NULL DEFAULT '{def}', \"Code\" text NOT NULL DEFAULT '', \"Name\" text NOT NULL DEFAULT '', \"FilterRuleJson\" text NOT NULL DEFAULT '{{}}', \"Description\" text NULL, \"EstimatedContacts\" integer NOT NULL DEFAULT 0, \"CreatedAt\" timestamp NOT NULL DEFAULT now())",
+            "CREATE UNIQUE INDEX IF NOT EXISTS \"IX_AudienceSegments_OrgId_Code\" ON mininotify.\"AudienceSegments\" (\"OrgId\", \"Code\")",
+            $"CREATE TABLE IF NOT EXISTS mininotify.\"AudienceContacts\" (\"Id\" serial PRIMARY KEY, \"OrgId\" uuid NOT NULL DEFAULT '{def}', \"SegmentId\" integer NOT NULL DEFAULT 0, \"FullName\" text NOT NULL DEFAULT '', \"Phone\" text NULL, \"Email\" text NULL, \"DeviceToken\" text NULL, \"Tags\" text NOT NULL DEFAULT '', \"OptInZalo\" boolean NOT NULL DEFAULT true, \"OptInSms\" boolean NOT NULL DEFAULT true, \"OptInEmail\" boolean NOT NULL DEFAULT true, \"IsSuppressed\" boolean NOT NULL DEFAULT false, \"CreatedAt\" timestamp NOT NULL DEFAULT now())",
+            $"CREATE TABLE IF NOT EXISTS mininotify.\"Campaigns\" (\"Id\" serial PRIMARY KEY, \"OrgId\" uuid NOT NULL DEFAULT '{def}', \"Code\" text NOT NULL DEFAULT '', \"Name\" text NOT NULL DEFAULT '', \"SegmentId\" integer NULL, \"TemplateCode\" text NOT NULL DEFAULT '', \"Channel\" integer NOT NULL DEFAULT 2, \"Status\" text NOT NULL DEFAULT 'Draft', \"ScheduledAt\" timestamp NULL, \"RespectQuietHours\" boolean NOT NULL DEFAULT true, \"TotalTargetCount\" integer NOT NULL DEFAULT 0, \"SentCount\" integer NOT NULL DEFAULT 0, \"DeliveredCount\" integer NOT NULL DEFAULT 0, \"FailedCount\" integer NOT NULL DEFAULT 0, \"EstimatedCostVnd\" numeric(18,2) NOT NULL DEFAULT 0, \"ActualCostVnd\" numeric(18,2) NOT NULL DEFAULT 0, \"CreatedAt\" timestamp NOT NULL DEFAULT now(), \"StartedAt\" timestamp NULL, \"CompletedAt\" timestamp NULL)",
+            "CREATE UNIQUE INDEX IF NOT EXISTS \"IX_Campaigns_OrgId_Code\" ON mininotify.\"Campaigns\" (\"OrgId\", \"Code\")",
+            $"CREATE TABLE IF NOT EXISTS mininotify.\"AbTemplateTests\" (\"Id\" serial PRIMARY KEY, \"OrgId\" uuid NOT NULL DEFAULT '{def}', \"Code\" text NOT NULL DEFAULT '', \"Name\" text NOT NULL DEFAULT '', \"EventType\" text NOT NULL DEFAULT 'COD_CONFIRM', \"Channel\" integer NOT NULL DEFAULT 2, \"VariantATemplateCode\" text NOT NULL DEFAULT '', \"VariantBTemplateCode\" text NOT NULL DEFAULT '', \"SplitPctA\" integer NOT NULL DEFAULT 50, \"SentA\" integer NOT NULL DEFAULT 0, \"DeliveredA\" integer NOT NULL DEFAULT 0, \"ClickedA\" integer NOT NULL DEFAULT 0, \"SentB\" integer NOT NULL DEFAULT 0, \"DeliveredB\" integer NOT NULL DEFAULT 0, \"ClickedB\" integer NOT NULL DEFAULT 0, \"WinnerVariant\" text NULL, \"Status\" text NOT NULL DEFAULT 'Draft', \"CreatedAt\" timestamp NOT NULL DEFAULT now())",
+            "CREATE UNIQUE INDEX IF NOT EXISTS \"IX_AbTemplateTests_OrgId_Code\" ON mininotify.\"AbTemplateTests\" (\"OrgId\", \"Code\")",
+            $"CREATE TABLE IF NOT EXISTS mininotify.\"ProviderHealths\" (\"Id\" serial PRIMARY KEY, \"OrgId\" uuid NOT NULL DEFAULT '{def}', \"ProviderCode\" text NOT NULL DEFAULT '', \"Channel\" integer NOT NULL DEFAULT 0, \"CircuitState\" text NOT NULL DEFAULT 'Closed', \"SlaTargetMs\" integer NOT NULL DEFAULT 1500, \"AvgLatencyMs\" integer NOT NULL DEFAULT 200, \"SuccessRatePct\" double precision NOT NULL DEFAULT 99.0, \"FailureCount\" integer NOT NULL DEFAULT 0, \"LastFailureAt\" timestamp NULL, \"LastErrorCode\" text NULL, \"LastErrorReason\" text NULL, \"TrippedAt\" timestamp NULL, \"UpdatedAt\" timestamp NOT NULL DEFAULT now())",
+            "CREATE UNIQUE INDEX IF NOT EXISTS \"IX_ProviderHealths_OrgId_ProviderCode\" ON mininotify.\"ProviderHealths\" (\"OrgId\", \"ProviderCode\")",
+            $"CREATE TABLE IF NOT EXISTS mininotify.\"WebhookEventLogs\" (\"Id\" serial PRIMARY KEY, \"OrgId\" uuid NOT NULL DEFAULT '{def}', \"TargetUrl\" text NOT NULL DEFAULT '', \"EventType\" text NOT NULL DEFAULT '', \"PayloadJson\" text NOT NULL DEFAULT '{{}}', \"SignatureHex\" text NOT NULL DEFAULT '', \"Verified\" boolean NOT NULL DEFAULT false, \"HttpStatus\" integer NOT NULL DEFAULT 200, \"AttemptCount\" integer NOT NULL DEFAULT 1, \"ResponseBody\" text NULL, \"CreatedAt\" timestamp NOT NULL DEFAULT now(), \"ReplayedAt\" timestamp NULL)"
         };
         foreach (var t in tables) sql.Add($"ALTER TABLE mininotify.\"{t}\" ADD COLUMN IF NOT EXISTS \"OrgId\" uuid NOT NULL DEFAULT '{def}'");
         var conn = db.Database.GetDbConnection();

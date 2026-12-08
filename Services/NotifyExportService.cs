@@ -206,7 +206,7 @@ public sealed class NotifyExportService(AppDbContext db, ITenantContext? tenant 
         [
             ("Kênh gửi", 16), ("Tổng tin", 12), ("Đã gửi", 12), ("Đã nhận", 12),
             ("Thất bại", 12), ("DLQ tồn", 12), ("Tỷ lệ tiếp nhận (%)", 18), ("Tỷ lệ giao nhận (%)", 18),
-            ("Tổng Segment", 14), ("Tổng cước (VNĐ)", 18), ("TB/tin (VNĐ)", 16)
+            ("Tổng Segment", 14), ("Tổng cước (VNĐ)", 18), ("TB/tin (VNĐ)", 16), ("Cước / Tin đạt (VNĐ)", 18)
         ]);
         for (int i = 0; i < bi.ByChannel.Count; i++)
         {
@@ -225,7 +225,9 @@ public sealed class NotifyExportService(AppDbContext db, ITenantContext? tenant 
             ws1.Cell(r, 10).Style.NumberFormat.Format = "#,##0";
             ws1.Cell(r, 11).Value = c.AvgCostVnd;
             ws1.Cell(r, 11).Style.NumberFormat.Format = "#,##0";
-            StyleDataRow(ws1, r, 11, i % 2 == 1);
+            ws1.Cell(r, 12).Value = c.CostPerDeliveredVnd;
+            ws1.Cell(r, 12).Style.NumberFormat.Format = "#,##0";
+            StyleDataRow(ws1, r, 12, i % 2 == 1);
         }
 
         var ws2 = wb.Worksheets.Add("PhanTich_Loi_Mau");
@@ -281,16 +283,28 @@ public sealed class NotifyExportService(AppDbContext db, ITenantContext? tenant 
             "So sánh cơ cấu chi phí SMS/ZNS vs Email/Khác",
             $"Kênh SMS & Zalo ZNS: {bi.SmsZnsCount} tin — Chi phí: {bi.SmsZnsCostVnd:N0}đ | Kênh Email/Push/Webhook: {bi.EmailOtherCount} tin — Chi phí: {bi.EmailOtherCostVnd:N0}đ | DLQ tồn chưa xử lý: {bi.DlqActiveCount} bản ghi.");
 
-        pdf.AddSectionHeading("1. HIỆU SUẤT & CHI PHÍ THEO TỪNG KÊNH GỬI");
+        pdf.AddSectionHeading("1. HIỆU SUẤT & CHI PHÍ TRÊN MỖI TIN GIAO THÀNH CÔNG (COST-PER-DELIVERY)");
         pdf.AddTable(
-            ["Kênh", "Tổng tin", "Sent", "Delivered", "Failed", "DLQ", "Đạt (%)", "Segments", "Tổng cước", "TB/tin"],
-            [1.0, 0.8, 0.7, 0.8, 0.7, 0.6, 0.8, 0.8, 1.1, 0.9],
+            ["Kênh", "Tổng tin", "Sent", "Delivered", "Failed", "DLQ", "Đạt (%)", "Tổng cước", "TB/tin", "Cước/Tin đạt"],
+            [1.0, 0.7, 0.6, 0.8, 0.7, 0.5, 0.7, 1.1, 0.9, 1.0],
             bi.ByChannel.Select(c => (IReadOnlyList<string>)new[]
             {
                 c.Channel, c.Total.ToString(), c.Sent.ToString(), c.Delivered.ToString(), c.Failed.ToString(),
-                c.Dlq.ToString(), $"{c.DeliveryRatePct:0.0}%", c.TotalSegments.ToString(),
-                $"{c.TotalCostVnd:N0}đ", $"{c.AvgCostVnd:N0}đ"
+                c.Dlq.ToString(), $"{c.DeliveryRatePct:0.0}%",
+                $"{c.TotalCostVnd:N0}đ", $"{c.AvgCostVnd:N0}đ", $"{c.CostPerDeliveredVnd:N0}đ"
             }).ToList());
+
+        if (bi.ProviderSlaRows is { Count: > 0 })
+        {
+            pdf.AddSectionHeading("2. SỨC KHỎE NHÀ CUNG CẤP (SLA & CIRCUIT BREAKER)");
+            pdf.AddTable(
+                ["Nhà cung cấp", "Kênh", "Trạng thái Circuit", "Latency / SLA (ms)", "Tỷ lệ đạt (%)"],
+                [1.3, 1.0, 1.2, 1.4, 1.0],
+                bi.ProviderSlaRows.Select(p => (IReadOnlyList<string>)new[]
+                {
+                    p.ProviderCode, p.Channel, p.CircuitState, $"{p.AvgLatencyMs} / {p.SlaTargetMs} ms", $"{p.SuccessRatePct:0.0}%"
+                }).ToList());
+        }
 
         if (bi.ErrorReasons.Count > 0)
         {

@@ -194,9 +194,9 @@ export function BiReports() {
             <div className="kpi-sub"><span>Cứu vãn {bi.fallbackDeliveredCount}/{bi.fallbackCount} tin fallback</span></div>
           </div>
           <div className="kpi">
-            <div className="kpi-top"><span className="kpi-label">Tổng chi phí SMS / ZNS / Email</span><div className="kpi-icon"><Icon name="bar" size={16} /></div></div>
-            <div className="kpi-val" style={{ fontSize: 19 }}>{fmtVnd(bi.totalCostVnd)}</div>
-            <div className="kpi-sub"><span>TB/tin: {fmtVnd(bi.avgCostVnd)} · Tiết kiệm ZNS: {fmtVnd(bi.znsSavingsVnd)}</span></div>
+            <div className="kpi-top"><span className="kpi-label">Chi phí / Tin giao thành công</span><div className="kpi-icon"><Icon name="bar" size={16} /></div></div>
+            <div className="kpi-val" style={{ fontSize: 19 }}>{fmtVnd(bi.overallCostPerDeliveredVnd ?? bi.avgCostVnd)} <span className="muted" style={{ fontSize: 12 }}>({fmtVnd(bi.totalCostVnd)})</span></div>
+            <div className="kpi-sub"><span>Tiết kiệm ZNS vs SMS: {fmtVnd(bi.znsSavingsVnd)}</span></div>
           </div>
           <div className="kpi">
             <div className="kpi-top"><span className="kpi-label">Tồn đọng Dead-Letter (DLQ)</span><div className="kpi-icon"><Icon name="dlq" size={16} /></div></div>
@@ -269,14 +269,14 @@ export function BiReports() {
               <col style={{ width: 70 }} />
               <col style={{ width: 95 }} />
               <col style={{ width: 90 }} />
-              <col style={{ width: 120 }} />
-              <col style={{ width: 100 }} />
+              <col style={{ width: 115 }} />
+              <col style={{ width: 105 }} />
             </colgroup>
             <thead>
               <tr>
                 <th>Kênh</th><th className="right">Tổng</th><th className="right">Sent</th><th className="right">Delivered</th>
                 <th className="right">Failed</th><th className="right">DLQ</th><th className="right">Đạt (%)</th>
-                <th className="right">Segments</th><th className="right">Tổng cước</th><th className="right">TB/tin</th>
+                <th className="right">Segments</th><th className="right">Tổng cước</th><th className="right">Cước/Tin đạt</th>
               </tr>
             </thead>
             <tbody>
@@ -291,7 +291,7 @@ export function BiReports() {
                   <td className="right tnum"><span className="badge success">{c.deliveryRatePct}%</span></td>
                   <td className="right tnum">{c.totalSegments}</td>
                   <td className="right tnum"><strong>{fmtVnd(c.totalCostVnd)}</strong></td>
-                  <td className="right tnum muted">{fmtVnd(c.avgCostVnd)}</td>
+                  <td className="right tnum" style={{ color: 'var(--brand)', fontWeight: 700 }}>{fmtVnd(c.costPerDeliveredVnd ?? c.avgCostVnd)}</td>
                 </tr>
               ))}
             </tbody>
@@ -331,6 +331,40 @@ export function BiReports() {
           </table>
         </div>
       </div>
+
+      {(bi.providerSlaRows?.length > 0 || bi.campaignSummary) && (
+        <div className="charts-grid">
+          <div className="card">
+            <div className="card-header"><h2 className="card-title">Sức khỏe SLA Nhà cung cấp & Circuit Breaker</h2></div>
+            <div className="table-wrap">
+              <table>
+                <thead><tr><th>Nhà cung cấp</th><th>Kênh</th><th>Circuit</th><th className="right">Latency / SLA</th><th className="right">Thành công</th></tr></thead>
+                <tbody>
+                  {(bi.providerSlaRows || []).map(p => (
+                    <tr key={p.providerCode}>
+                      <td className="mono" style={{ fontWeight: 700 }}>{p.providerCode}</td>
+                      <td><span className="badge primary">{p.channel}</span></td>
+                      <td><Badge text={p.circuitState} css={p.circuitState === 'Closed' ? 'success' : p.circuitState === 'HalfOpen' ? 'warning' : 'danger'} /></td>
+                      <td className="right tnum">{p.avgLatencyMs} / {p.slaTargetMs} ms</td>
+                      <td className="right tnum">{p.successRatePct}%</td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            </div>
+          </div>
+
+          <div className="card">
+            <div className="card-header"><h2 className="card-title">Hiệu quả Chiến dịch & A/B Uplift BI</h2></div>
+            <div className="dl" style={{ marginBottom: 0 }}>
+              <div className="dl-item"><span className="k">Chiến dịch đã chạy / Lên lịch</span><span className="v tnum">{bi.campaignSummary?.completedCampaigns ?? 0} hoàn tất · {bi.campaignSummary?.scheduledCampaigns ?? 0} chờ chạy</span></div>
+              <div className="dl-item"><span className="k">Tổng phát Chiến dịch</span><span className="v tnum">{bi.campaignSummary?.totalSent ?? 0} tin ({fmtVnd(bi.campaignSummary?.totalCampaignCostVnd)})</span></div>
+              <div className="dl-item"><span className="k">A/B Test CTR Uplift TB</span><span className="v tnum" style={{ color: 'var(--ok)' }}>+{bi.abUpliftSummary?.avgUpliftPct ?? 0}%</span></div>
+              <div className="dl-item"><span className="k">Mẫu thắng cuộc tiêu biểu</span><span className="v mono">{bi.abUpliftSummary?.topWinnerTemplate || '—'}</span></div>
+            </div>
+          </div>
+        </div>
+      )}
     </>
   )
 }

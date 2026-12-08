@@ -1,5 +1,7 @@
 using System.Net;
 using System.Net.Sockets;
+using System.Security.Cryptography;
+using System.Text;
 using System.Text.Json;
 using System.Text.RegularExpressions;
 using Microsoft.EntityFrameworkCore;
@@ -104,6 +106,37 @@ public interface INotifyService
     Task<NotifyDash> DashboardAsync();
     Task<NotifyBiReport> NotifyBiAsync();
 
+    // Wave 2-3: Audience Segments, Campaigns, A/B Template Tests, Provider SLA/Circuit Breaker, Webhooks Studio
+    Task<List<AudienceSegment>> AudienceSegmentsAsync(string? q);
+    Task<(bool ok, string msg, int id)> SaveAudienceSegmentAsync(AudienceSegment s);
+    Task<(bool ok, string msg)> DeleteAudienceSegmentAsync(int id);
+    Task<List<AudienceContact>> AudienceContactsAsync(int segmentId, string? q);
+    Task<(bool ok, string msg, int id)> SaveAudienceContactAsync(AudienceContact c);
+    Task<(bool ok, string msg)> DeleteAudienceContactAsync(int id);
+
+    Task<List<Campaign>> CampaignsAsync(string? status, string? q);
+    Task<(bool ok, string msg, int id)> SaveCampaignAsync(Campaign c);
+    Task<(bool ok, string msg, Campaign? campaign)> ScheduleCampaignAsync(int id, DateTime? scheduledAt, bool respectQuietHours);
+    Task<(bool ok, string msg, Campaign? campaign)> ExecuteCampaignAsync(int id);
+    Task<(bool ok, string msg)> SetCampaignStatusAsync(int id, string status);
+    Task<(bool ok, string msg)> DeleteCampaignAsync(int id);
+
+    Task<List<AbTemplateTest>> AbTestsAsync(string? q);
+    Task<(bool ok, string msg, int id)> SaveAbTestAsync(AbTemplateTest t);
+    Task<(bool ok, string msg, AbTemplateTest? test)> SimulateAbRunAsync(int id, int sampleCount);
+    Task<(bool ok, string msg, AbTemplateTest? test)> PromoteAbWinnerAsync(int id);
+    Task<(bool ok, string msg)> DeleteAbTestAsync(int id);
+
+    Task<List<ProviderHealth>> ProviderHealthsAsync();
+    Task<(bool ok, string msg, ProviderHealth? health)> TripProviderCircuitAsync(string providerCode, string? reason);
+    Task<(bool ok, string msg, ProviderHealth? health)> ResetProviderCircuitAsync(string providerCode);
+    Task<(bool ok, string msg, ProviderHealth? health)> ProbeProviderAsync(string providerCode);
+
+    Task<List<WebhookEventLog>> WebhookLogsAsync(string? q);
+    Task<(bool verified, string expectedHex, string providedHex, int logId)> VerifyWebhookSignatureAsync(string payload, string secret, string signatureHex, string? eventType, string? targetUrl);
+    Task<(bool ok, string msg, WebhookEventLog? log)> DispatchSignedWebhookAsync(string targetUrl, string eventType, string payload, string secret);
+    Task<(bool ok, string msg, WebhookEventLog? log)> ReplayWebhookAsync(int id);
+
     string Render(string tpl, Dictionary<string, string> data);
     bool IsSafeWebhookUrl(string url, out string? reason);
 }
@@ -119,10 +152,14 @@ public sealed record BiChannelRow(
     double ConfirmedRatePct,
     int TotalSegments,
     decimal TotalCostVnd,
-    decimal AvgCostVnd);
+    decimal AvgCostVnd,
+    decimal CostPerDeliveredVnd = 0m);
 
 public sealed record BiErrorReasonRow(string Code, string Reason, string Channel, int Count);
 public sealed record BiTemplateRow(string Code, string Name, string Channel, int Volume, int Delivered, int Failed, double DeliveryRatePct, decimal TotalCostVnd);
+public sealed record BiCampaignSummary(int TotalCampaigns, int CompletedCampaigns, int ScheduledCampaigns, int TotalSent, int TotalDelivered, decimal TotalCampaignCostVnd);
+public sealed record BiAbUpliftSummary(int TotalTests, int CompletedTests, double AvgUpliftPct, string? TopWinnerTemplate);
+public sealed record BiProviderSlaRow(string ProviderCode, string Channel, string CircuitState, int SlaTargetMs, int AvgLatencyMs, double SuccessRatePct, bool SlaMet);
 
 public sealed record NotifyBiReport(
     int Total,
@@ -146,7 +183,11 @@ public sealed record NotifyBiReport(
     int EmailOtherCount,
     List<BiChannelRow> ByChannel,
     List<BiErrorReasonRow> ErrorReasons,
-    List<BiTemplateRow> TopTemplates);
+    List<BiTemplateRow> TopTemplates,
+    decimal OverallCostPerDeliveredVnd = 0m,
+    BiCampaignSummary? CampaignSummary = null,
+    BiAbUpliftSummary? AbUpliftSummary = null,
+    List<BiProviderSlaRow>? ProviderSlaRows = null);
 
 public class NotifyService(AppDbContext db, ITenantContext? tenant = null) : INotifyService
 {
@@ -505,13 +546,19 @@ public class NotifyService(AppDbContext db, ITenantContext? tenant = null) : INo
             }
 
             bool forceFail = idx == 0 && req.SimulatePrimaryFail;
-            if (forceFail)
+            var providerCode = ProviderFor(ch);
+            var provHealth = await db.ProviderHealths.FirstOrDefaultAsync(p => p.ProviderCode == providerCode);
+            bool circuitOpen = provHealth != null && string.Equals(provHealth.CircuitState, "Open", StringComparison.OrdinalIgnoreCase);
+
+            if (forceFail || circuitOpen)
             {
-                var simCode = string.IsNullOrWhiteSpace(req.SimulatedErrorCode) ? (ch == Channel.Zalo ? "-124" : "504") : req.SimulatedErrorCode.Trim();
-                var simReason = simCode == "-124"
-                    ? "Zalo OA (-124): Thuê bao chưa kích hoạt Zalo cá nhân — kích hoạt Auto-Fallback"
-                    : $"Nhà cung cấp {ProviderFor(ch)} lỗi {simCode} — kích hoạt Auto-Fallback";
-                n.Provider = ProviderFor(ch);
+                var simCode = circuitOpen ? "503" : (string.IsNullOrWhiteSpace(req.SimulatedErrorCode) ? (ch == Channel.Zalo ? "-124" : "504") : req.SimulatedErrorCode.Trim());
+                var simReason = circuitOpen
+                    ? $"Circuit Breaker đang MỞ cho {providerCode} ({provHealth!.LastErrorReason ?? "Ngắt mạch bảo vệ SLA"}) — kích hoạt Auto-Fallback"
+                    : simCode == "-124"
+                        ? "Zalo OA (-124): Thuê bao chưa kích hoạt Zalo cá nhân — kích hoạt Auto-Fallback"
+                        : $"Nhà cung cấp {providerCode} lỗi {simCode} — kích hoạt Auto-Fallback";
+                n.Provider = providerCode;
                 n.Status = NotiStatus.Failed;
                 n.ResultCode = simCode;
                 n.Error = simReason;
@@ -960,15 +1007,17 @@ public class NotifyService(AppDbContext db, ITenantContext? tenant = null) : INo
                 int cDel = items.Count(x => x.Status == NotiStatus.Delivered);
                 int cFail = items.Count(x => x.Status == NotiStatus.Failed);
                 int cDlq = items.Count(x => x.IsDeadLetter && !x.DlqResolved);
+                int cSuccess = cSent + cDel;
                 decimal chCost = items.Sum(x => x.UnitCostVnd);
                 return new BiChannelRow(
                     Ui.Chan(ch).text,
                     cnt, cSent, cDel, cFail, cDlq,
-                    cnt > 0 ? Math.Round((cSent + cDel) * 100.0 / cnt, 1) : 0,
+                    cnt > 0 ? Math.Round(cSuccess * 100.0 / cnt, 1) : 0,
                     cnt > 0 ? Math.Round(cDel * 100.0 / cnt, 1) : 0,
                     items.Sum(x => Math.Max(1, x.SegmentsCount)),
                     chCost,
-                    cnt > 0 ? Math.Round(chCost / cnt, 0) : 0m);
+                    cnt > 0 ? Math.Round(chCost / cnt, 0) : 0m,
+                    cSuccess > 0 ? Math.Round(chCost / cSuccess, 0) : 0m);
             })
             .Where(x => x.Total > 0)
             .OrderByDescending(x => x.Total)
@@ -1004,13 +1053,506 @@ public class NotifyService(AppDbContext db, ITenantContext? tenant = null) : INo
             .Take(10)
             .ToList();
 
+        var totalDeliveredOrSent = sent + delivered;
+        decimal overallCostPerDelivered = totalDeliveredOrSent > 0 ? Math.Round(totalCost / totalDeliveredOrSent, 0) : 0m;
+
+        var campaigns = await db.Campaigns.AsNoTracking().ToListAsync();
+        var campSummary = new BiCampaignSummary(
+            campaigns.Count,
+            campaigns.Count(c => c.Status == "Completed"),
+            campaigns.Count(c => c.Status == "Scheduled"),
+            campaigns.Sum(c => c.SentCount),
+            campaigns.Sum(c => c.DeliveredCount),
+            campaigns.Sum(c => c.ActualCostVnd));
+
+        var abTests = await db.AbTemplateTests.AsNoTracking().ToListAsync();
+        var uplifts = abTests.Where(a => a.SentA > 0 && a.SentB > 0).Select(a =>
+        {
+            var rA = (double)a.ClickedA / Math.Max(1, a.SentA) * 100.0;
+            var rB = (double)a.ClickedB / Math.Max(1, a.SentB) * 100.0;
+            return Math.Abs(rB - rA);
+        }).ToList();
+        var winnerTest = abTests.FirstOrDefault(a => !string.IsNullOrEmpty(a.WinnerVariant));
+        var abSummary = new BiAbUpliftSummary(
+            abTests.Count,
+            abTests.Count(a => a.Status == "Completed"),
+            uplifts.Count > 0 ? Math.Round(uplifts.Average(), 1) : 0.0,
+            winnerTest == null ? null : (winnerTest.WinnerVariant == "B" ? winnerTest.VariantBTemplateCode : winnerTest.VariantATemplateCode));
+
+        var providers = await db.ProviderHealths.AsNoTracking().OrderBy(p => p.ProviderCode).ToListAsync();
+        var providerSlaRows = providers.Select(p => new BiProviderSlaRow(
+            p.ProviderCode, Ui.Chan(p.Channel).text, p.CircuitState,
+            p.SlaTargetMs, p.AvgLatencyMs, p.SuccessRatePct,
+            p.AvgLatencyMs <= p.SlaTargetMs && p.CircuitState == "Closed")).ToList();
+
         return new NotifyBiReport(
             total, sent, delivered, failed, queued, dlqActive, dlqResolved,
             acceptRate, confirmedRate,
             fbCount, fbDelivered, fbRescueRate,
             totalCost, avgCost, smsZnsCost, emailOtherCost, znsSavings,
             smsZns.Count, emailOther.Count,
-            byChannel, errReasons, topTemplates);
+            byChannel, errReasons, topTemplates,
+            overallCostPerDelivered, campSummary, abSummary, providerSlaRows);
+    }
+
+    // ── Wave 2-3: Audience Segmentation & Omnichannel Campaigns ─────────────
+    public async Task<List<AudienceSegment>> AudienceSegmentsAsync(string? q)
+    {
+        var list = await db.AudienceSegments.OrderByDescending(x => x.Id).ToListAsync();
+        if (!string.IsNullOrWhiteSpace(q))
+        {
+            var k = q.Trim();
+            list = list.Where(s => s.Code.Contains(k, StringComparison.OrdinalIgnoreCase) || s.Name.Contains(k, StringComparison.OrdinalIgnoreCase)).ToList();
+        }
+        return list;
+    }
+
+    public async Task<(bool ok, string msg, int id)> SaveAudienceSegmentAsync(AudienceSegment s)
+    {
+        if (string.IsNullOrWhiteSpace(s.Name)) return (false, "Cần tên phân khúc đối tượng.", 0);
+        s.Code = string.IsNullOrWhiteSpace(s.Code) ? "SEG-" + (await db.AudienceSegments.CountAsync() + 1).ToString("D3") : s.Code.Trim().ToUpperInvariant();
+        s.Name = s.Name.Trim();
+        s.FilterRuleJson = string.IsNullOrWhiteSpace(s.FilterRuleJson) ? "{}" : s.FilterRuleJson.Trim();
+        if (s.Id == 0)
+        {
+            if (await db.AudienceSegments.AnyAsync(x => x.Code == s.Code)) return (false, "Mã phân khúc đã tồn tại.", 0);
+            db.AudienceSegments.Add(s);
+            await db.SaveChangesAsync();
+            return (true, $"Đã tạo phân khúc {s.Name}.", s.Id);
+        }
+        var ex = await db.AudienceSegments.FirstOrDefaultAsync(x => x.Id == s.Id);
+        if (ex == null) return (false, "Không tìm thấy phân khúc.", 0);
+        ex.Code = s.Code; ex.Name = s.Name; ex.Description = s.Description; ex.FilterRuleJson = s.FilterRuleJson;
+        ex.EstimatedContacts = await db.AudienceContacts.CountAsync(c => c.SegmentId == ex.Id);
+        await db.SaveChangesAsync();
+        return (true, "Đã cập nhật phân khúc.", ex.Id);
+    }
+
+    public async Task<(bool ok, string msg)> DeleteAudienceSegmentAsync(int id)
+    {
+        var ex = await db.AudienceSegments.FirstOrDefaultAsync(x => x.Id == id);
+        if (ex == null) return (false, "Không tìm thấy phân khúc.");
+        var contacts = await db.AudienceContacts.Where(c => c.SegmentId == id).ToListAsync();
+        if (contacts.Count > 0) db.AudienceContacts.RemoveRange(contacts);
+        db.AudienceSegments.Remove(ex);
+        await db.SaveChangesAsync();
+        return (true, $"Đã xóa phân khúc {ex.Code}.");
+    }
+
+    public async Task<List<AudienceContact>> AudienceContactsAsync(int segmentId, string? q)
+    {
+        var query = db.AudienceContacts.Where(c => c.SegmentId == segmentId);
+        var list = await query.OrderByDescending(c => c.Id).ToListAsync();
+        if (!string.IsNullOrWhiteSpace(q))
+        {
+            var k = q.Trim();
+            list = list.Where(c => c.FullName.Contains(k, StringComparison.OrdinalIgnoreCase) || (c.Phone?.Contains(k, StringComparison.OrdinalIgnoreCase) ?? false) || (c.Email?.Contains(k, StringComparison.OrdinalIgnoreCase) ?? false)).ToList();
+        }
+        return list;
+    }
+
+    public async Task<(bool ok, string msg, int id)> SaveAudienceContactAsync(AudienceContact c)
+    {
+        if (string.IsNullOrWhiteSpace(c.FullName)) return (false, "Cần họ tên người nhận.", 0);
+        var seg = await db.AudienceSegments.FirstOrDefaultAsync(s => s.Id == c.SegmentId);
+        if (seg == null) return (false, "Không tìm thấy phân khúc Audience.", 0);
+        db.AudienceContacts.Add(c);
+        await db.SaveChangesAsync();
+        seg.EstimatedContacts = await db.AudienceContacts.CountAsync(x => x.SegmentId == seg.Id);
+        await db.SaveChangesAsync();
+        return (true, "Đã thêm liên hệ vào phân khúc.", c.Id);
+    }
+
+    public async Task<(bool ok, string msg)> DeleteAudienceContactAsync(int id)
+    {
+        var ex = await db.AudienceContacts.FirstOrDefaultAsync(x => x.Id == id);
+        if (ex == null) return (false, "Không tìm thấy liên hệ.");
+        var segId = ex.SegmentId;
+        db.AudienceContacts.Remove(ex);
+        await db.SaveChangesAsync();
+        var seg = await db.AudienceSegments.FirstOrDefaultAsync(s => s.Id == segId);
+        if (seg != null) { seg.EstimatedContacts = await db.AudienceContacts.CountAsync(x => x.SegmentId == segId); await db.SaveChangesAsync(); }
+        return (true, "Đã xóa liên hệ.");
+    }
+
+    public async Task<List<Campaign>> CampaignsAsync(string? status, string? q)
+    {
+        var query = db.Campaigns.AsQueryable();
+        if (!string.IsNullOrWhiteSpace(status)) query = query.Where(c => c.Status == status.Trim());
+        var list = await query.OrderByDescending(c => c.Id).ToListAsync();
+        if (!string.IsNullOrWhiteSpace(q))
+        {
+            var k = q.Trim();
+            list = list.Where(c => c.Code.Contains(k, StringComparison.OrdinalIgnoreCase) || c.Name.Contains(k, StringComparison.OrdinalIgnoreCase) || c.TemplateCode.Contains(k, StringComparison.OrdinalIgnoreCase)).ToList();
+        }
+        return list;
+    }
+
+    public async Task<(bool ok, string msg, int id)> SaveCampaignAsync(Campaign c)
+    {
+        if (string.IsNullOrWhiteSpace(c.Name)) return (false, "Cần tên chiến dịch.", 0);
+        c.Code = string.IsNullOrWhiteSpace(c.Code) ? "CMP-" + (await db.Campaigns.CountAsync() + 1).ToString("D4") : c.Code.Trim().ToUpperInvariant();
+        c.Name = c.Name.Trim();
+        c.TemplateCode = (c.TemplateCode ?? "").Trim();
+
+        int targetCount = c.SegmentId.HasValue
+            ? await db.AudienceContacts.CountAsync(x => x.SegmentId == c.SegmentId.Value && !x.IsSuppressed)
+            : c.TotalTargetCount;
+        decimal unitPrice = c.Channel == Channel.Sms ? 750m : c.Channel == Channel.Zalo ? 220m : c.Channel == Channel.Email ? 25m : 0m;
+        decimal estCost = targetCount * unitPrice;
+
+        if (c.Id == 0)
+        {
+            if (await db.Campaigns.AnyAsync(x => x.Code == c.Code)) return (false, "Mã chiến dịch đã tồn tại.", 0);
+            c.TotalTargetCount = targetCount;
+            c.EstimatedCostVnd = estCost;
+            c.Status = string.IsNullOrWhiteSpace(c.Status) ? "Draft" : c.Status;
+            db.Campaigns.Add(c);
+            await db.SaveChangesAsync();
+            return (true, $"Đã tạo chiến dịch {c.Code}.", c.Id);
+        }
+
+        var ex = await db.Campaigns.FirstOrDefaultAsync(x => x.Id == c.Id);
+        if (ex == null) return (false, "Không tìm thấy chiến dịch.", 0);
+        ex.Name = c.Name; ex.SegmentId = c.SegmentId; ex.TemplateCode = c.TemplateCode; ex.Channel = c.Channel;
+        ex.RespectQuietHours = c.RespectQuietHours; ex.ScheduledAt = c.ScheduledAt;
+        ex.TotalTargetCount = targetCount; ex.EstimatedCostVnd = estCost;
+        await db.SaveChangesAsync();
+        return (true, $"Đã cập nhật chiến dịch {ex.Code}.", ex.Id);
+    }
+
+    public async Task<(bool ok, string msg, Campaign? campaign)> ScheduleCampaignAsync(int id, DateTime? scheduledAt, bool respectQuietHours)
+    {
+        var ex = await db.Campaigns.FirstOrDefaultAsync(x => x.Id == id);
+        if (ex == null) return (false, "Không tìm thấy chiến dịch.", null);
+        var when = scheduledAt ?? DateTime.Now.AddMinutes(5);
+        ex.RespectQuietHours = respectQuietHours;
+
+        string quietNote = "";
+        if (respectQuietHours && (when.Hour >= 22 || when.Hour < 7))
+        {
+            when = when.Hour >= 22 ? when.Date.AddDays(1).AddHours(7).AddMinutes(5) : when.Date.AddHours(7).AddMinutes(5);
+            quietNote = " (Đã tự động dời qua khung giờ im lặng NĐ 91/2020: 22:00-07:00 → 07:05)";
+        }
+
+        ex.ScheduledAt = when;
+        ex.Status = "Scheduled";
+        await db.SaveChangesAsync();
+        return (true, $"Đã lên lịch chiến dịch {ex.Code} vào {when:dd/MM/yyyy HH:mm}{quietNote}.", ex);
+    }
+
+    public async Task<(bool ok, string msg, Campaign? campaign)> ExecuteCampaignAsync(int id)
+    {
+        var ex = await db.Campaigns.FirstOrDefaultAsync(x => x.Id == id);
+        if (ex == null) return (false, "Không tìm thấy chiến dịch.", null);
+        if (ex.Status is "Cancelled") return (false, "Chiến dịch đã bị hủy.", ex);
+
+        var tpl = !string.IsNullOrWhiteSpace(ex.TemplateCode)
+            ? await db.Templates.FirstOrDefaultAsync(t => t.Code == ex.TemplateCode)
+            : null;
+        var contacts = ex.SegmentId.HasValue
+            ? await db.AudienceContacts.Where(c => c.SegmentId == ex.SegmentId.Value).ToListAsync()
+            : await db.AudienceContacts.Take(10).ToListAsync();
+
+        var eligible = contacts.Where(c => !c.IsSuppressed && ex.Channel switch
+        {
+            Channel.Zalo => c.OptInZalo && !string.IsNullOrWhiteSpace(c.Phone),
+            Channel.Sms => c.OptInSms && !string.IsNullOrWhiteSpace(c.Phone),
+            Channel.Email => c.OptInEmail && !string.IsNullOrWhiteSpace(c.Email),
+            Channel.Push => !string.IsNullOrWhiteSpace(c.DeviceToken ?? c.Phone),
+            _ => true
+        }).ToList();
+
+        ex.Status = "Running";
+        ex.StartedAt ??= DateTime.UtcNow;
+        int sent = 0, failed = 0;
+        decimal actualCost = 0m;
+
+        foreach (var c in eligible)
+        {
+            var to = ex.Channel == Channel.Email ? (c.Email ?? "") : ex.Channel is Channel.Zalo or Channel.Sms ? (c.Phone ?? "") : (c.DeviceToken ?? c.Email ?? c.Phone ?? "");
+            var data = new Dictionary<string, string> { ["name"] = c.FullName, ["orderCode"] = $"{ex.Code}-{c.Id}", ["invoiceNo"] = $"1C26-{c.Id:D4}", ["total"] = "1.500.000", ["codAmount"] = "1.500.000", ["period"] = "2026-12", ["kocName"] = c.FullName, ["ordersCount"] = "12", ["commission"] = "2.400.000", ["payDate"] = "10/12/2026", ["companyName"] = c.FullName, ["taxCode"] = "0108998877", ["serial"] = "1C26TAA", ["cqtCode"] = "M1-26-001", ["code"] = $"{ex.Code}-{c.Id}" };
+            var subj = tpl != null ? Render(tpl.Subject, data) : $"Thông báo chiến dịch {ex.Name}";
+            var body = tpl != null ? Render(tpl.Body, data) : $"Xin chào {c.FullName}, thông điệp từ chiến dịch {ex.Name}.";
+
+            var analysis = AnalyzeMessage(ex.Channel, body);
+            var n = new Notification
+            {
+                CampaignId = ex.Id,
+                TemplateId = tpl?.Id,
+                TemplateName = tpl?.Name,
+                TemplateVersion = tpl?.Version ?? 1,
+                EventType = "CAMPAIGN_DISPATCH",
+                Priority = "P2_Bulk",
+                Channel = ex.Channel,
+                ToAddress = to,
+                Subject = subj,
+                Body = body,
+                SegmentsCount = analysis.Segments,
+                Status = NotiStatus.Queued
+            };
+            db.Notifications.Add(n);
+            await db.SaveChangesAsync();
+            Dispatch(n, $"Chiến dịch {ex.Code}");
+            if (n.Status == NotiStatus.Sent) { sent++; actualCost += n.UnitCostVnd; }
+            else failed++;
+            await db.SaveChangesAsync();
+        }
+
+        ex.TotalTargetCount = contacts.Count;
+        ex.SentCount += sent;
+        ex.DeliveredCount += sent;
+        ex.FailedCount += failed;
+        ex.ActualCostVnd += actualCost;
+        ex.Status = "Completed";
+        ex.CompletedAt = DateTime.UtcNow;
+        await db.SaveChangesAsync();
+
+        return (true, $"Đã chạy chiến dịch {ex.Code}: phát {sent}/{contacts.Count} tin hợp lệ (bỏ qua {contacts.Count - eligible.Count} DNC/chưa opt-in), tổng cước {actualCost:N0}đ.", ex);
+    }
+
+    public async Task<(bool ok, string msg)> SetCampaignStatusAsync(int id, string status)
+    {
+        var ex = await db.Campaigns.FirstOrDefaultAsync(x => x.Id == id);
+        if (ex == null) return (false, "Không tìm thấy chiến dịch.");
+        ex.Status = status;
+        await db.SaveChangesAsync();
+        return (true, $"Đã chuyển chiến dịch {ex.Code} sang {status}.");
+    }
+
+    public async Task<(bool ok, string msg)> DeleteCampaignAsync(int id)
+    {
+        var ex = await db.Campaigns.FirstOrDefaultAsync(x => x.Id == id);
+        if (ex == null) return (false, "Không tìm thấy chiến dịch.");
+        db.Campaigns.Remove(ex);
+        await db.SaveChangesAsync();
+        return (true, $"Đã xóa chiến dịch {ex.Code}.");
+    }
+
+    // ── A/B Template Performance Testing ─────────────────────────────────────
+    public async Task<List<AbTemplateTest>> AbTestsAsync(string? q)
+    {
+        var list = await db.AbTemplateTests.OrderByDescending(x => x.Id).ToListAsync();
+        if (!string.IsNullOrWhiteSpace(q))
+        {
+            var k = q.Trim();
+            list = list.Where(a => a.Code.Contains(k, StringComparison.OrdinalIgnoreCase) || a.Name.Contains(k, StringComparison.OrdinalIgnoreCase)).ToList();
+        }
+        return list;
+    }
+
+    public async Task<(bool ok, string msg, int id)> SaveAbTestAsync(AbTemplateTest t)
+    {
+        if (string.IsNullOrWhiteSpace(t.Name) || string.IsNullOrWhiteSpace(t.VariantATemplateCode) || string.IsNullOrWhiteSpace(t.VariantBTemplateCode))
+            return (false, "Cần tên A/B Test và mã Mẫu A, Mẫu B.", 0);
+        t.Code = string.IsNullOrWhiteSpace(t.Code) ? "AB-" + (await db.AbTemplateTests.CountAsync() + 1).ToString("D3") : t.Code.Trim().ToUpperInvariant();
+        t.SplitPctA = Math.Clamp(t.SplitPctA, 10, 90);
+        if (t.Id == 0)
+        {
+            if (await db.AbTemplateTests.AnyAsync(x => x.Code == t.Code)) return (false, "Mã A/B Test đã tồn tại.", 0);
+            db.AbTemplateTests.Add(t);
+            await db.SaveChangesAsync();
+            return (true, $"Đã tạo A/B Test {t.Code}.", t.Id);
+        }
+        var ex = await db.AbTemplateTests.FirstOrDefaultAsync(x => x.Id == t.Id);
+        if (ex == null) return (false, "Không tìm thấy A/B Test.", 0);
+        ex.Name = t.Name.Trim(); ex.EventType = t.EventType; ex.Channel = t.Channel;
+        ex.VariantATemplateCode = t.VariantATemplateCode.Trim(); ex.VariantBTemplateCode = t.VariantBTemplateCode.Trim();
+        ex.SplitPctA = t.SplitPctA;
+        await db.SaveChangesAsync();
+        return (true, "Đã cập nhật A/B Test.", ex.Id);
+    }
+
+    public async Task<(bool ok, string msg, AbTemplateTest? test)> SimulateAbRunAsync(int id, int sampleCount)
+    {
+        var ex = await db.AbTemplateTests.FirstOrDefaultAsync(x => x.Id == id);
+        if (ex == null) return (false, "Không tìm thấy A/B Test.", null);
+        var count = Math.Clamp(sampleCount <= 0 ? 100 : sampleCount, 20, 5000);
+        int aSent = (int)Math.Round(count * (ex.SplitPctA / 100.0));
+        int bSent = count - aSent;
+        var tplB = await db.Templates.FirstOrDefaultAsync(t => t.Code == ex.VariantBTemplateCode);
+        var tplA = await db.Templates.FirstOrDefaultAsync(t => t.Code == ex.VariantATemplateCode);
+        var bBonus = (tplB?.Body?.Length ?? 0) <= (tplA?.Body?.Length ?? 0) + 40 ? 0.11 : 0.04;
+
+        ex.SentA += aSent;
+        ex.DeliveredA += (int)Math.Round(aSent * 0.96);
+        ex.ClickedA += (int)Math.Round(aSent * 0.36);
+
+        ex.SentB += bSent;
+        ex.DeliveredB += (int)Math.Round(bSent * 0.975);
+        ex.ClickedB += (int)Math.Round(bSent * (0.36 + bBonus));
+
+        var ctrA = ex.SentA > 0 ? (double)ex.ClickedA / ex.SentA : 0;
+        var ctrB = ex.SentB > 0 ? (double)ex.ClickedB / ex.SentB : 0;
+        ex.WinnerVariant = ctrB >= ctrA ? "B" : "A";
+        ex.Status = "Running";
+        await db.SaveChangesAsync();
+        return (true, $"Đã chạy {count} mẫu phân luồng {ex.SplitPctA}/{100 - ex.SplitPctA}. Nhóm thắng hiện tại: Mẫu {ex.WinnerVariant}.", ex);
+    }
+
+    public async Task<(bool ok, string msg, AbTemplateTest? test)> PromoteAbWinnerAsync(int id)
+    {
+        var ex = await db.AbTemplateTests.FirstOrDefaultAsync(x => x.Id == id);
+        if (ex == null) return (false, "Không tìm thấy A/B Test.", null);
+        if (string.IsNullOrWhiteSpace(ex.WinnerVariant))
+        {
+            var ctrA = ex.SentA > 0 ? (double)ex.ClickedA / ex.SentA : 0;
+            var ctrB = ex.SentB > 0 ? (double)ex.ClickedB / ex.SentB : 0;
+            ex.WinnerVariant = ctrB >= ctrA ? "B" : "A";
+        }
+        ex.Status = "Completed";
+        var winnerCode = ex.WinnerVariant == "B" ? ex.VariantBTemplateCode : ex.VariantATemplateCode;
+        var rule = await db.RoutingRules.FirstOrDefaultAsync(r => r.EventType == ex.EventType);
+        if (rule != null) rule.FallbackTemplateCode = winnerCode;
+        await db.SaveChangesAsync();
+        return (true, $"Đã chốt Mẫu {ex.WinnerVariant} ({winnerCode}) làm mẫu chuẩn thắng cuộc.", ex);
+    }
+
+    public async Task<(bool ok, string msg)> DeleteAbTestAsync(int id)
+    {
+        var ex = await db.AbTemplateTests.FirstOrDefaultAsync(x => x.Id == id);
+        if (ex == null) return (false, "Không tìm thấy A/B Test.");
+        db.AbTemplateTests.Remove(ex);
+        await db.SaveChangesAsync();
+        return (true, $"Đã xóa A/B Test {ex.Code}.");
+    }
+
+    // ── Provider SLA & Circuit Breaker ──────────────────────────────────────
+    public Task<List<ProviderHealth>> ProviderHealthsAsync() =>
+        db.ProviderHealths.OrderBy(p => p.Channel).ThenBy(p => p.ProviderCode).ToListAsync();
+
+    public async Task<(bool ok, string msg, ProviderHealth? health)> TripProviderCircuitAsync(string providerCode, string? reason)
+    {
+        var p = await db.ProviderHealths.FirstOrDefaultAsync(x => x.ProviderCode == providerCode);
+        if (p == null) return (false, $"Không tìm thấy nhà cung cấp {providerCode}.", null);
+        p.CircuitState = "Open";
+        p.FailureCount++;
+        p.LastFailureAt = DateTime.UtcNow;
+        p.TrippedAt = DateTime.UtcNow;
+        p.LastErrorCode = "503";
+        p.LastErrorReason = string.IsNullOrWhiteSpace(reason) ? "Ngắt mạch chủ động / Vượt ngưỡng lỗi SLA" : reason.Trim();
+        p.SuccessRatePct = Math.Max(45.0, Math.Round(p.SuccessRatePct - 8.5, 1));
+        p.UpdatedAt = DateTime.UtcNow;
+        await db.SaveChangesAsync();
+        return (true, $"Đã MỞ Circuit Breaker cho {p.ProviderCode} — Smart Routing sẽ tự động chuyển hướng sang kênh dự phòng.", p);
+    }
+
+    public async Task<(bool ok, string msg, ProviderHealth? health)> ResetProviderCircuitAsync(string providerCode)
+    {
+        var p = await db.ProviderHealths.FirstOrDefaultAsync(x => x.ProviderCode == providerCode);
+        if (p == null) return (false, $"Không tìm thấy nhà cung cấp {providerCode}.", null);
+        p.CircuitState = "Closed";
+        p.FailureCount = 0;
+        p.LastErrorCode = null;
+        p.LastErrorReason = null;
+        p.SuccessRatePct = Math.Min(99.5, Math.Max(97.5, p.SuccessRatePct + 5.0));
+        p.UpdatedAt = DateTime.UtcNow;
+        await db.SaveChangesAsync();
+        return (true, $"Đã ĐÓNG lại (Closed) Circuit Breaker cho {p.ProviderCode}.", p);
+    }
+
+    public async Task<(bool ok, string msg, ProviderHealth? health)> ProbeProviderAsync(string providerCode)
+    {
+        var p = await db.ProviderHealths.FirstOrDefaultAsync(x => x.ProviderCode == providerCode);
+        if (p == null) return (false, $"Không tìm thấy nhà cung cấp {providerCode}.", null);
+        p.AvgLatencyMs = p.Channel switch { Channel.Push => 92, Channel.Zalo => 205, Channel.Sms => 410, Channel.Email => 295, _ => 380 };
+        p.CircuitState = "Closed";
+        p.SuccessRatePct = 99.2;
+        p.UpdatedAt = DateTime.UtcNow;
+        await db.SaveChangesAsync();
+        return (true, $"Probe {p.ProviderCode} OK ({p.AvgLatencyMs}ms <= SLA {p.SlaTargetMs}ms).", p);
+    }
+
+    // ── Webhook Signature Verification (HMAC-SHA256) & Replay Studio ────────
+    public async Task<List<WebhookEventLog>> WebhookLogsAsync(string? q)
+    {
+        var list = await db.WebhookEventLogs.OrderByDescending(w => w.Id).ToListAsync();
+        if (!string.IsNullOrWhiteSpace(q))
+        {
+            var k = q.Trim();
+            list = list.Where(w => w.TargetUrl.Contains(k, StringComparison.OrdinalIgnoreCase) || w.EventType.Contains(k, StringComparison.OrdinalIgnoreCase) || w.PayloadJson.Contains(k, StringComparison.OrdinalIgnoreCase)).ToList();
+        }
+        return list;
+    }
+
+    public async Task<(bool verified, string expectedHex, string providedHex, int logId)> VerifyWebhookSignatureAsync(string payload, string secret, string signatureHex, string? eventType, string? targetUrl)
+    {
+        var rawPayload = payload ?? "";
+        var rawSecret = string.IsNullOrWhiteSpace(secret) ? "whsec_mininotify_demo_2026" : secret;
+        var cleanSig = (signatureHex ?? "").Trim().Replace("sha256=", "", StringComparison.OrdinalIgnoreCase).ToLowerInvariant();
+        var expectedBytes = ComputeHmacSha256(rawPayload, rawSecret);
+        var expectedHex = Convert.ToHexString(expectedBytes).ToLowerInvariant();
+
+        bool verified = false;
+        if (cleanSig.Length == expectedHex.Length)
+        {
+            try
+            {
+                var providedBytes = Convert.FromHexString(cleanSig);
+                verified = CryptographicOperations.FixedTimeEquals(expectedBytes, providedBytes);
+            }
+            catch { verified = false; }
+        }
+
+        var log = new WebhookEventLog
+        {
+            TargetUrl = string.IsNullOrWhiteSpace(targetUrl) ? "https://verify.mininotify.local/inbound" : targetUrl.Trim(),
+            EventType = string.IsNullOrWhiteSpace(eventType) ? "webhook.verify" : eventType.Trim(),
+            PayloadJson = rawPayload,
+            SignatureHex = cleanSig,
+            Verified = verified,
+            HttpStatus = verified ? 200 : 401,
+            AttemptCount = 1,
+            ResponseBody = verified ? "HMAC-SHA256 hợp lệ" : "Sai chữ ký HMAC-SHA256"
+        };
+        db.WebhookEventLogs.Add(log);
+        await db.SaveChangesAsync();
+        return (verified, expectedHex, cleanSig, log.Id);
+    }
+
+    public async Task<(bool ok, string msg, WebhookEventLog? log)> DispatchSignedWebhookAsync(string targetUrl, string eventType, string payload, string secret)
+    {
+        if (!IsSafeWebhookUrl(targetUrl, out var reason))
+            return (false, reason ?? "URL webhook không hợp lệ.", null);
+        var rawSecret = string.IsNullOrWhiteSpace(secret) ? "whsec_mininotify_demo_2026" : secret;
+        var sigHex = Convert.ToHexString(ComputeHmacSha256(payload ?? "{}", rawSecret)).ToLowerInvariant();
+        var isSimulatedDown = targetUrl.Contains(".invalid", StringComparison.OrdinalIgnoreCase);
+
+        var log = new WebhookEventLog
+        {
+            TargetUrl = targetUrl.Trim(),
+            EventType = string.IsNullOrWhiteSpace(eventType) ? "notification.event" : eventType.Trim(),
+            PayloadJson = payload ?? "{}",
+            SignatureHex = sigHex,
+            Verified = true,
+            HttpStatus = isSimulatedDown ? 504 : 200,
+            AttemptCount = 1,
+            ResponseBody = isSimulatedDown ? "504 Gateway Timeout" : "{\"received\":true}"
+        };
+        db.WebhookEventLogs.Add(log);
+        await db.SaveChangesAsync();
+        return (!isSimulatedDown, isSimulatedDown ? $"Gửi webhook thất bại (504) tới {targetUrl}" : $"Đã phát webhook ký HMAC-SHA256 tới {targetUrl}.", log);
+    }
+
+    public async Task<(bool ok, string msg, WebhookEventLog? log)> ReplayWebhookAsync(int id)
+    {
+        var log = await db.WebhookEventLogs.FirstOrDefaultAsync(x => x.Id == id);
+        if (log == null) return (false, "Không tìm thấy sự kiện webhook.", null);
+        log.AttemptCount++;
+        log.ReplayedAt = DateTime.UtcNow;
+        if (log.TargetUrl.Contains(".invalid", StringComparison.OrdinalIgnoreCase))
+            log.TargetUrl = "https://oms.minishop.vn/hooks/replay-ok";
+        log.HttpStatus = 200;
+        log.Verified = true;
+        log.ResponseBody = $"{{\"replayed\":true,\"attempt\":{log.AttemptCount}}}";
+        await db.SaveChangesAsync();
+        return (true, $"Đã Replay Webhook #{id} thành công (HTTP 200, lần #{log.AttemptCount}).", log);
+    }
+
+    private static byte[] ComputeHmacSha256(string payload, string secret)
+    {
+        using var hmac = new HMACSHA256(Encoding.UTF8.GetBytes(secret));
+        return hmac.ComputeHash(Encoding.UTF8.GetBytes(payload));
     }
 
     // ── Helpers ─────────────────────────────────────────────────────────────

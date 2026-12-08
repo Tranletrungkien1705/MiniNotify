@@ -13,6 +13,12 @@ public class AppDbContext : DbContext
     public DbSet<TemplateVersion> TemplateVersions => Set<TemplateVersion>();
     public DbSet<RoutingRule> RoutingRules => Set<RoutingRule>();
     public DbSet<Notification> Notifications => Set<Notification>();
+    public DbSet<AudienceSegment> AudienceSegments => Set<AudienceSegment>();
+    public DbSet<AudienceContact> AudienceContacts => Set<AudienceContact>();
+    public DbSet<Campaign> Campaigns => Set<Campaign>();
+    public DbSet<AbTemplateTest> AbTemplateTests => Set<AbTemplateTest>();
+    public DbSet<ProviderHealth> ProviderHealths => Set<ProviderHealth>();
+    public DbSet<WebhookEventLog> WebhookEventLogs => Set<WebhookEventLog>();
 
     protected override void OnModelCreating(ModelBuilder b)
     {
@@ -37,6 +43,38 @@ public class AppDbContext : DbContext
         {
             e.HasIndex(x => new { x.OrgId, x.Status });
             e.HasIndex(x => new { x.OrgId, x.IsDeadLetter });
+            e.HasQueryFilter(x => x.OrgId == _orgId);
+        });
+        b.Entity<AudienceSegment>(e =>
+        {
+            e.HasIndex(x => new { x.OrgId, x.Code }).IsUnique();
+            e.HasQueryFilter(x => x.OrgId == _orgId);
+        });
+        b.Entity<AudienceContact>(e =>
+        {
+            e.HasIndex(x => new { x.OrgId, x.SegmentId });
+            e.HasQueryFilter(x => x.OrgId == _orgId);
+        });
+        b.Entity<Campaign>(e =>
+        {
+            e.HasIndex(x => new { x.OrgId, x.Code }).IsUnique();
+            e.Property(x => x.EstimatedCostVnd).HasPrecision(18, 2);
+            e.Property(x => x.ActualCostVnd).HasPrecision(18, 2);
+            e.HasQueryFilter(x => x.OrgId == _orgId);
+        });
+        b.Entity<AbTemplateTest>(e =>
+        {
+            e.HasIndex(x => new { x.OrgId, x.Code }).IsUnique();
+            e.HasQueryFilter(x => x.OrgId == _orgId);
+        });
+        b.Entity<ProviderHealth>(e =>
+        {
+            e.HasIndex(x => new { x.OrgId, x.ProviderCode }).IsUnique();
+            e.HasQueryFilter(x => x.OrgId == _orgId);
+        });
+        b.Entity<WebhookEventLog>(e =>
+        {
+            e.HasIndex(x => new { x.OrgId, x.CreatedAt });
             e.HasQueryFilter(x => x.OrgId == _orgId);
         });
     }

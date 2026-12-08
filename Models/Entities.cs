@@ -104,7 +104,121 @@ public class Notification : IOrgOwned
     public bool FallbackUsed { get; set; }
     public Channel? FallbackFromChannel { get; set; }
     public int? ParentNotificationId { get; set; }
+    public int? CampaignId { get; set; }
     public DateTime? SentAt { get; set; }
     public DateTime? DeliveredAt { get; set; }
     public DateTime CreatedAt { get; set; } = DateTime.UtcNow;
+}
+
+// Nhóm đối tượng nhận tin (Audience Segment) & Danh bạ liên hệ
+public class AudienceSegment : IOrgOwned
+{
+    public int Id { get; set; }
+    public Guid OrgId { get; set; }
+    public string Code { get; set; } = "";
+    public string Name { get; set; } = "";
+    public string FilterRuleJson { get; set; } = "{}";
+    public string? Description { get; set; }
+    public int EstimatedContacts { get; set; }
+    public DateTime CreatedAt { get; set; } = DateTime.UtcNow;
+}
+
+public class AudienceContact : IOrgOwned
+{
+    public int Id { get; set; }
+    public Guid OrgId { get; set; }
+    public int SegmentId { get; set; }
+    public string FullName { get; set; } = "";
+    public string? Phone { get; set; }
+    public string? Email { get; set; }
+    public string? DeviceToken { get; set; }
+    public string Tags { get; set; } = "";
+    public bool OptInZalo { get; set; } = true;
+    public bool OptInSms { get; set; } = true;
+    public bool OptInEmail { get; set; } = true;
+    public bool IsSuppressed { get; set; }
+    public DateTime CreatedAt { get; set; } = DateTime.UtcNow;
+}
+
+// Chiến dịch gửi tin đa kênh theo lịch hẹn & Giờ im lặng NĐ 91/2020 (22h-7h)
+public class Campaign : IOrgOwned
+{
+    public int Id { get; set; }
+    public Guid OrgId { get; set; }
+    public string Code { get; set; } = "";
+    public string Name { get; set; } = "";
+    public int? SegmentId { get; set; }
+    public string TemplateCode { get; set; } = "";
+    public Channel Channel { get; set; } = Channel.Zalo;
+    public string Status { get; set; } = "Draft";          // Draft, Scheduled, Running, Paused, Completed, Cancelled
+    public DateTime? ScheduledAt { get; set; }
+    public bool RespectQuietHours { get; set; } = true;
+    public int TotalTargetCount { get; set; }
+    public int SentCount { get; set; }
+    public int DeliveredCount { get; set; }
+    public int FailedCount { get; set; }
+    public decimal EstimatedCostVnd { get; set; }
+    public decimal ActualCostVnd { get; set; }
+    public DateTime CreatedAt { get; set; } = DateTime.UtcNow;
+    public DateTime? StartedAt { get; set; }
+    public DateTime? CompletedAt { get; set; }
+}
+
+// A/B Test hiệu quả chuyển đổi & tỷ lệ giao nhận theo 2 phiên bản Mẫu tin
+public class AbTemplateTest : IOrgOwned
+{
+    public int Id { get; set; }
+    public Guid OrgId { get; set; }
+    public string Code { get; set; } = "";
+    public string Name { get; set; } = "";
+    public string EventType { get; set; } = "COD_CONFIRM";
+    public Channel Channel { get; set; } = Channel.Zalo;
+    public string VariantATemplateCode { get; set; } = "";
+    public string VariantBTemplateCode { get; set; } = "";
+    public int SplitPctA { get; set; } = 50;
+    public int SentA { get; set; }
+    public int DeliveredA { get; set; }
+    public int ClickedA { get; set; }
+    public int SentB { get; set; }
+    public int DeliveredB { get; set; }
+    public int ClickedB { get; set; }
+    public string? WinnerVariant { get; set; }
+    public string Status { get; set; } = "Draft";          // Draft, Running, Completed
+    public DateTime CreatedAt { get; set; } = DateTime.UtcNow;
+}
+
+// Sức khỏe Nhà cung cấp Viễn thông & Circuit Breaker (ZaloOA / SMSBrand / SMTP / FCM / WebhookHTTP)
+public class ProviderHealth : IOrgOwned
+{
+    public int Id { get; set; }
+    public Guid OrgId { get; set; }
+    public string ProviderCode { get; set; } = "";         // ZaloOA, SMSBrand, SMTP, FCM, WebhookHTTP
+    public Channel Channel { get; set; }
+    public string CircuitState { get; set; } = "Closed";   // Closed, HalfOpen, Open
+    public int SlaTargetMs { get; set; } = 1500;
+    public int AvgLatencyMs { get; set; } = 240;
+    public double SuccessRatePct { get; set; } = 99.2;
+    public int FailureCount { get; set; }
+    public DateTime? LastFailureAt { get; set; }
+    public string? LastErrorCode { get; set; }
+    public string? LastErrorReason { get; set; }
+    public DateTime? TrippedAt { get; set; }
+    public DateTime UpdatedAt { get; set; } = DateTime.UtcNow;
+}
+
+// Nhật ký Ký số Webhook HMAC-SHA256 & Replay Studio
+public class WebhookEventLog : IOrgOwned
+{
+    public int Id { get; set; }
+    public Guid OrgId { get; set; }
+    public string TargetUrl { get; set; } = "";
+    public string EventType { get; set; } = "";
+    public string PayloadJson { get; set; } = "{}";
+    public string SignatureHex { get; set; } = "";
+    public bool Verified { get; set; }
+    public int HttpStatus { get; set; } = 200;
+    public int AttemptCount { get; set; } = 1;
+    public string? ResponseBody { get; set; }
+    public DateTime CreatedAt { get; set; } = DateTime.UtcNow;
+    public DateTime? ReplayedAt { get; set; }
 }

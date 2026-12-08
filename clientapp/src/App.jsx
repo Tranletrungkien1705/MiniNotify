@@ -6,6 +6,8 @@ import { Dashboard, BiReports } from './pages/DashboardAndBi'
 import { Notifications, DlqWorkbench } from './pages/NotificationsAndDlq'
 import { Templates, RoutingRules } from './pages/TemplatesAndRouting'
 import { Send, Orgs } from './pages/SendAndOrgs'
+import { CampaignsPage, AbTestsPage } from './pages/CampaignsAndAbPage'
+import { ProvidersPage, WebhooksPage } from './pages/ProvidersAndWebhooksPage'
 
 const MODULES = [
   {
@@ -17,21 +19,25 @@ const MODULES = [
     ]
   },
   {
-    key: 'ops', label: 'Vận hành & DLQ', icon: 'send', path: '/notifications',
-    match: (p) => p.startsWith('/notifications') || p.startsWith('/dlq') || p.startsWith('/send'),
+    key: 'ops', label: 'Vận hành & Chiến dịch', icon: 'send', path: '/notifications',
+    match: (p) => p.startsWith('/notifications') || p.startsWith('/dlq') || p.startsWith('/send') || p.startsWith('/campaigns') || p.startsWith('/ab-tests'),
     subs: [
       { to: '/notifications', label: 'Nhật ký Thông báo', icon: 'list', group: 'Vận hành gửi tin' },
+      { to: '/campaigns', label: 'Chiến dịch & Audience', icon: 'clock', group: 'Vận hành gửi tin' },
+      { to: '/ab-tests', label: 'A/B Test Mẫu tin', icon: 'flask', group: 'Vận hành gửi tin' },
       { to: '/dlq', label: 'Dead-Letter Queue (DLQ)', icon: 'dlq', group: 'Vận hành gửi tin' },
       { to: '/send', label: 'Gửi & Smart Routing', icon: 'send', group: 'Vận hành gửi tin' }
     ]
   },
   {
-    key: 'catalog', label: 'Mẫu & Định tuyến', icon: 'tpl', path: '/templates',
-    match: (p) => p.startsWith('/templates') || p.startsWith('/routing') || p.startsWith('/masters'),
+    key: 'catalog', label: 'Mẫu, SLA & Webhook', icon: 'tpl', path: '/templates',
+    match: (p) => p.startsWith('/templates') || p.startsWith('/routing') || p.startsWith('/providers') || p.startsWith('/webhooks') || p.startsWith('/masters'),
     subs: [
       { to: '/templates', label: 'Mẫu tin & Phiên bản', icon: 'tpl', group: 'Cấu hình & Master Data' },
       { to: '/routing', label: 'Luật định tuyến & Fallback', icon: 'route', group: 'Cấu hình & Master Data' },
-      { to: '/masters/orgs', label: 'Tổ chức & API Keys', icon: 'org', group: 'Cấu hình & Master Data' }
+      { to: '/providers', label: 'Provider SLA & Circuit', icon: 'shield', group: 'Hệ thống & Tích hợp' },
+      { to: '/webhooks', label: 'Webhook Studio', icon: 'hook', group: 'Hệ thống & Tích hợp' },
+      { to: '/masters/orgs', label: 'Tổ chức & API Keys', icon: 'org', group: 'Hệ thống & Tích hợp' }
     ]
   }
 ]
@@ -42,9 +48,12 @@ function Layout({ orgState }) {
   const loc = useLocation()
   const nav = useNavigate()
   const [collapsed, setCollapsed] = useState(false)
+  const [mobileNavOpen, setMobileNavOpen] = useState(false)
   const [subFilter, setSubFilter] = useState('')
   const [cmdOpen, setCmdOpen] = useState(false)
   const [cmdQ, setCmdQ] = useState('')
+
+  useEffect(() => { setMobileNavOpen(false) }, [loc.pathname])
 
   const activeMod = useMemo(() => MODULES.find(m => m.match(loc.pathname)) || MODULES[0], [loc.pathname])
   const activeSub = useMemo(() => ALL_SUBS.find(s => loc.pathname === s.to || (s.to !== '/' && loc.pathname.startsWith(s.to))) || activeMod.subs[0], [activeMod, loc.pathname])
@@ -65,6 +74,10 @@ function Layout({ orgState }) {
     const all = [
       { label: 'Bảng điều khiển gửi thông báo', cat: 'Tổng quan', to: '/' },
       { label: 'Báo cáo Delivery Rate & Cost BI', cat: 'BI Report', to: '/reports' },
+      { label: 'Chiến dịch Đa kênh & Phân khúc Audience', cat: 'Chiến dịch', to: '/campaigns' },
+      { label: 'Thử nghiệm A/B Mẫu tin & Conversion Uplift', cat: 'Tối ưu hóa', to: '/ab-tests' },
+      { label: 'Sức khỏe Nhà cung cấp SLA & Circuit Breaker', cat: 'Hạ tầng', to: '/providers' },
+      { label: 'Webhook HMAC-SHA256 Verify & Replay Studio', cat: 'Tích hợp', to: '/webhooks' },
       { label: 'Nhật ký thông báo & Retry Logs', cat: 'Vận hành', to: '/notifications' },
       { label: 'Dead-Letter Queue (DLQ) Workbench', cat: 'Vận hành', to: '/dlq' },
       { label: 'Gửi thông minh Smart Routing (ZNS → SMS → Email)', cat: 'Vận hành', to: '/send' },
@@ -87,6 +100,9 @@ function Layout({ orgState }) {
   return (
     <div className="vc-shell">
       <header className="vc-topbar">
+        <button type="button" className="mobile-menu-btn" aria-label="Mở menu" onClick={() => setMobileNavOpen(o => !o)}>
+          <Icon name="menu" size={20} />
+        </button>
         <div className="vc-brand" onClick={() => nav('/')}>
           <div className="vc-brand-mark"><Icon name="brand" size={18} /></div>
           <div>
@@ -128,7 +144,8 @@ function Layout({ orgState }) {
       </header>
 
       <div className="vc-body">
-        <aside className={`vc-sidebar ${collapsed ? 'collapsed' : ''}`}>
+        {mobileNavOpen && <div className="mobile-nav-backdrop" onClick={() => setMobileNavOpen(false)} />}
+        <aside className={`vc-sidebar ${collapsed ? 'collapsed' : ''} ${mobileNavOpen ? 'mobile-open' : ''}`}>
           <div className="vc-sidebar-head">
             <span className="vc-sidebar-title">Danh mục & Nghiệp vụ</span>
             <button type="button" className="vc-collapse-btn" onClick={() => setCollapsed(c => !c)} aria-label="Thu gọn menu">
@@ -144,7 +161,7 @@ function Layout({ orgState }) {
               return (
                 <React.Fragment key={s.to}>
                   {showGroup && <div className="vc-nav-group">{s.group}</div>}
-                  <NavLink to={s.to} end={s.end} className={({ isActive }) => `vc-sublink ${isActive ? 'active' : ''}`}>
+                  <NavLink to={s.to} end={s.end} onClick={() => setMobileNavOpen(false)} className={({ isActive }) => `vc-sublink ${isActive ? 'active' : ''}`}>
                     <Icon name={s.icon} size={15} />
                     <span>{s.label}</span>
                   </NavLink>
@@ -206,6 +223,10 @@ export default function App() {
       <Route path="/" element={<Layout orgState={orgState} />}>
         <Route index element={<Dashboard />} />
         <Route path="notifications" element={<Notifications />} />
+        <Route path="campaigns" element={<CampaignsPage />} />
+        <Route path="ab-tests" element={<AbTestsPage />} />
+        <Route path="providers" element={<ProvidersPage />} />
+        <Route path="webhooks" element={<WebhooksPage />} />
         <Route path="dlq" element={<DlqWorkbench />} />
         <Route path="templates" element={<Templates />} />
         <Route path="routing" element={<RoutingRules />} />

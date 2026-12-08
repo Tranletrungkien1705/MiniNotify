@@ -92,6 +92,38 @@ export const api = {
   switchOrg: (id) => req(`/orgs/${id}/switch`, { method: 'POST' }),
   rotateOrgKey: (id) => req(`/orgs/${id}/rotate-key`, { method: 'POST' }),
 
+  // Wave 2-3: Audiences, Campaigns, A/B Testing, Provider SLA, Webhooks
+  audiences: (p = {}) => req(`/audiences${qs(p)}`),
+  saveAudience: (b) => req('/audiences', { method: 'POST', body: b }),
+  deleteAudience: (id) => req(`/audiences/${id}`, { method: 'DELETE' }),
+  audienceContacts: (id, q) => req(`/audiences/${id}/contacts${qs({ q })}`),
+  addAudienceContact: (id, b) => req(`/audiences/${id}/contacts`, { method: 'POST', body: b }),
+  deleteAudienceContact: (contactId) => req(`/audiences/contacts/${contactId}`, { method: 'DELETE' }),
+
+  campaigns: (p = {}) => req(`/campaigns${qs(p)}`),
+  saveCampaign: (b) => req('/campaigns', { method: 'POST', body: b }),
+  scheduleCampaign: (id, b) => req(`/campaigns/${id}/schedule`, { method: 'POST', body: b }),
+  executeCampaign: (id) => req(`/campaigns/${id}/execute`, { method: 'POST' }),
+  pauseCampaign: (id) => req(`/campaigns/${id}/pause`, { method: 'POST' }),
+  cancelCampaign: (id) => req(`/campaigns/${id}/cancel`, { method: 'POST' }),
+  deleteCampaign: (id) => req(`/campaigns/${id}`, { method: 'DELETE' }),
+
+  abTests: (p = {}) => req(`/ab-tests${qs(p)}`),
+  saveAbTest: (b) => req('/ab-tests', { method: 'POST', body: b }),
+  simulateAbTest: (id, sampleCount = 200) => req(`/ab-tests/${id}/simulate-run`, { method: 'POST', body: { sampleCount } }),
+  promoteAbWinner: (id) => req(`/ab-tests/${id}/promote-winner`, { method: 'POST' }),
+  deleteAbTest: (id) => req(`/ab-tests/${id}`, { method: 'DELETE' }),
+
+  providersHealth: () => req('/providers/health'),
+  tripProvider: (code, reason) => req(`/providers/${encodeURIComponent(code)}/trip`, { method: 'POST', body: { reason } }),
+  resetProvider: (code) => req(`/providers/${encodeURIComponent(code)}/reset`, { method: 'POST' }),
+  probeProvider: (code) => req(`/providers/${encodeURIComponent(code)}/probe`, { method: 'POST' }),
+
+  webhookLogs: (p = {}) => req(`/webhooks/logs${qs(p)}`),
+  verifyWebhook: (b) => req('/webhooks/verify', { method: 'POST', body: b }),
+  dispatchWebhook: (b) => req('/webhooks/dispatch', { method: 'POST', body: b }),
+  replayWebhook: (id) => req(`/webhooks/${id}/replay`, { method: 'POST' }),
+
   exportNotificationsXlsx: (status, channel) =>
     downloadBlob(`/export/notifications.xlsx${qs({ status, channel })}`, 'thong-bao-da-kenh.xlsx'),
   exportNotificationsPdf: (status, channel) =>

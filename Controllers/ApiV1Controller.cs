@@ -335,6 +335,227 @@ public class ApiV1Controller(INotifyService svc, ICache cache, ITenantContext te
     [HttpGet("reports/notify-bi")]
     public async Task<IActionResult> NotifyBi() => Ok(await svc.NotifyBiAsync());
 
+    // ── Wave 2-3: Audience Segmentation & Omnichannel Campaigns ─────────────
+    [HttpGet("audiences")]
+    public async Task<IActionResult> Audiences([FromQuery] string? q = null, [FromQuery] int? page = null, [FromQuery] int? pageSize = null)
+    {
+        var all = await svc.AudienceSegmentsAsync(q);
+        return page.HasValue ? Ok(NotifyService.Paginate(all, page.Value, pageSize ?? 15)) : Ok(all);
+    }
+
+    [HttpPost("audiences")]
+    public async Task<IActionResult> CreateAudience([FromBody] AudienceSegmentReq r)
+    {
+        var (ok, msg, id) = await svc.SaveAudienceSegmentAsync(new AudienceSegment
+        {
+            Id = r.Id, Code = r.Code ?? "", Name = r.Name ?? "", Description = r.Description, FilterRuleJson = r.FilterRuleJson ?? "{}"
+        });
+        return ok ? Ok(new { ok, msg, id }) : BadRequest(new { error = msg });
+    }
+
+    [HttpDelete("audiences/{id:int}")]
+    public async Task<IActionResult> DeleteAudience(int id)
+    {
+        var (ok, msg) = await svc.DeleteAudienceSegmentAsync(id);
+        return ok ? Ok(new { ok, msg }) : BadRequest(new { error = msg });
+    }
+
+    [HttpGet("audiences/{id:int}/contacts")]
+    public async Task<IActionResult> AudienceContacts(int id, [FromQuery] string? q = null)
+        => Ok(await svc.AudienceContactsAsync(id, q));
+
+    [HttpPost("audiences/{id:int}/contacts")]
+    public async Task<IActionResult> AddAudienceContact(int id, [FromBody] AudienceContactReq r)
+    {
+        var (ok, msg, cid) = await svc.SaveAudienceContactAsync(new AudienceContact
+        {
+            SegmentId = id, FullName = r.FullName ?? "", Phone = r.Phone, Email = r.Email, DeviceToken = r.DeviceToken,
+            Tags = r.Tags ?? "", OptInZalo = r.OptInZalo, OptInSms = r.OptInSms, OptInEmail = r.OptInEmail, IsSuppressed = r.IsSuppressed
+        });
+        return ok ? Ok(new { ok, msg, id = cid }) : BadRequest(new { error = msg });
+    }
+
+    [HttpDelete("audiences/contacts/{contactId:int}")]
+    public async Task<IActionResult> DeleteAudienceContact(int contactId)
+    {
+        var (ok, msg) = await svc.DeleteAudienceContactAsync(contactId);
+        return ok ? Ok(new { ok, msg }) : BadRequest(new { error = msg });
+    }
+
+    [HttpGet("campaigns")]
+    public async Task<IActionResult> Campaigns([FromQuery] string? status = null, [FromQuery] string? q = null, [FromQuery] int? page = null, [FromQuery] int? pageSize = null)
+    {
+        var all = (await svc.CampaignsAsync(status, q)).Select(c => new
+        {
+            c.Id, c.Code, c.Name, c.SegmentId, c.TemplateCode,
+            channel = (int)c.Channel, channelText = Ui.Chan(c.Channel).text,
+            c.Status, c.ScheduledAt, c.RespectQuietHours, c.TotalTargetCount,
+            c.SentCount, c.DeliveredCount, c.FailedCount, c.EstimatedCostVnd, c.ActualCostVnd,
+            c.CreatedAt, c.StartedAt, c.CompletedAt
+        }).ToList();
+        return page.HasValue ? Ok(NotifyService.Paginate(all, page.Value, pageSize ?? 15)) : Ok(all);
+    }
+
+    [HttpPost("campaigns")]
+    public async Task<IActionResult> SaveCampaign([FromBody] CampaignReq r)
+    {
+        var (ok, msg, id) = await svc.SaveCampaignAsync(new Campaign
+        {
+            Id = r.Id, Code = r.Code ?? "", Name = r.Name ?? "", SegmentId = r.SegmentId,
+            TemplateCode = r.TemplateCode ?? "", Channel = (Channel)r.Channel,
+            RespectQuietHours = r.RespectQuietHours, ScheduledAt = r.ScheduledAt
+        });
+        return ok ? Ok(new { ok, msg, id }) : BadRequest(new { error = msg });
+    }
+
+    [HttpPost("campaigns/{id:int}/schedule")]
+    public async Task<IActionResult> ScheduleCampaign(int id, [FromBody] ScheduleCampaignReq r)
+    {
+        var (ok, msg, c) = await svc.ScheduleCampaignAsync(id, r.ScheduledAt, r.RespectQuietHours);
+        return ok ? Ok(new { ok, msg, campaign = c }) : BadRequest(new { error = msg });
+    }
+
+    [HttpPost("campaigns/{id:int}/execute")]
+    public async Task<IActionResult> ExecuteCampaign(int id)
+    {
+        var (ok, msg, c) = await svc.ExecuteCampaignAsync(id);
+        await cache.RemoveByPrefixAsync($"noti:dash:{tenant.OrgId}");
+        return ok ? Ok(new { ok, msg, campaign = c }) : BadRequest(new { error = msg });
+    }
+
+    [HttpPost("campaigns/{id:int}/pause")]
+    public async Task<IActionResult> PauseCampaign(int id)
+    {
+        var (ok, msg) = await svc.SetCampaignStatusAsync(id, "Paused");
+        return ok ? Ok(new { ok, msg }) : BadRequest(new { error = msg });
+    }
+
+    [HttpPost("campaigns/{id:int}/cancel")]
+    public async Task<IActionResult> CancelCampaign(int id)
+    {
+        var (ok, msg) = await svc.SetCampaignStatusAsync(id, "Cancelled");
+        return ok ? Ok(new { ok, msg }) : BadRequest(new { error = msg });
+    }
+
+    [HttpDelete("campaigns/{id:int}")]
+    public async Task<IActionResult> DeleteCampaign(int id)
+    {
+        var (ok, msg) = await svc.DeleteCampaignAsync(id);
+        return ok ? Ok(new { ok, msg }) : BadRequest(new { error = msg });
+    }
+
+    // ── A/B Template Testing ────────────────────────────────────────────────
+    [HttpGet("ab-tests")]
+    public async Task<IActionResult> AbTests([FromQuery] string? q = null, [FromQuery] int? page = null, [FromQuery] int? pageSize = null)
+    {
+        var all = (await svc.AbTestsAsync(q)).Select(a => new
+        {
+            a.Id, a.Code, a.Name, a.EventType, channel = (int)a.Channel, channelText = Ui.Chan(a.Channel).text,
+            a.VariantATemplateCode, a.VariantBTemplateCode, a.SplitPctA,
+            a.SentA, a.DeliveredA, a.ClickedA, a.SentB, a.DeliveredB, a.ClickedB,
+            ctrAPct = a.SentA > 0 ? Math.Round(a.ClickedA * 100.0 / a.SentA, 1) : 0,
+            ctrBPct = a.SentB > 0 ? Math.Round(a.ClickedB * 100.0 / a.SentB, 1) : 0,
+            a.WinnerVariant, a.Status, a.CreatedAt
+        }).ToList();
+        return page.HasValue ? Ok(NotifyService.Paginate(all, page.Value, pageSize ?? 15)) : Ok(all);
+    }
+
+    [HttpPost("ab-tests")]
+    public async Task<IActionResult> SaveAbTest([FromBody] AbTestReq r)
+    {
+        var (ok, msg, id) = await svc.SaveAbTestAsync(new AbTemplateTest
+        {
+            Id = r.Id, Code = r.Code ?? "", Name = r.Name ?? "", EventType = r.EventType ?? "COD_CONFIRM",
+            Channel = (Channel)r.Channel, VariantATemplateCode = r.VariantATemplateCode ?? "",
+            VariantBTemplateCode = r.VariantBTemplateCode ?? "", SplitPctA = r.SplitPctA
+        });
+        return ok ? Ok(new { ok, msg, id }) : BadRequest(new { error = msg });
+    }
+
+    [HttpPost("ab-tests/{id:int}/simulate-run")]
+    public async Task<IActionResult> SimulateAbTest(int id, [FromBody] AbRunReq? r)
+    {
+        var (ok, msg, test) = await svc.SimulateAbRunAsync(id, r?.SampleCount ?? 200);
+        return ok ? Ok(new { ok, msg, test }) : BadRequest(new { error = msg });
+    }
+
+    [HttpPost("ab-tests/{id:int}/promote-winner")]
+    public async Task<IActionResult> PromoteAbWinner(int id)
+    {
+        var (ok, msg, test) = await svc.PromoteAbWinnerAsync(id);
+        return ok ? Ok(new { ok, msg, test }) : BadRequest(new { error = msg });
+    }
+
+    [HttpDelete("ab-tests/{id:int}")]
+    public async Task<IActionResult> DeleteAbTest(int id)
+    {
+        var (ok, msg) = await svc.DeleteAbTestAsync(id);
+        return ok ? Ok(new { ok, msg }) : BadRequest(new { error = msg });
+    }
+
+    // ── Provider SLA & Circuit Breaker ──────────────────────────────────────
+    [HttpGet("providers/health")]
+    public async Task<IActionResult> ProvidersHealth()
+    {
+        var list = (await svc.ProviderHealthsAsync()).Select(p => new
+        {
+            p.Id, p.ProviderCode, channel = (int)p.Channel, channelText = Ui.Chan(p.Channel).text,
+            p.CircuitState, p.SlaTargetMs, p.AvgLatencyMs, p.SuccessRatePct,
+            p.FailureCount, p.LastFailureAt, p.LastErrorCode, p.LastErrorReason, p.TrippedAt, p.UpdatedAt
+        }).ToList();
+        return Ok(list);
+    }
+
+    [HttpPost("providers/{code}/trip")]
+    public async Task<IActionResult> TripProvider(string code, [FromBody] TripReq? r)
+    {
+        var (ok, msg, health) = await svc.TripProviderCircuitAsync(code, r?.Reason);
+        return ok ? Ok(new { ok, msg, health }) : BadRequest(new { error = msg });
+    }
+
+    [HttpPost("providers/{code}/reset")]
+    public async Task<IActionResult> ResetProvider(string code)
+    {
+        var (ok, msg, health) = await svc.ResetProviderCircuitAsync(code);
+        return ok ? Ok(new { ok, msg, health }) : BadRequest(new { error = msg });
+    }
+
+    [HttpPost("providers/{code}/probe")]
+    public async Task<IActionResult> ProbeProvider(string code)
+    {
+        var (ok, msg, health) = await svc.ProbeProviderAsync(code);
+        return ok ? Ok(new { ok, msg, health }) : BadRequest(new { error = msg });
+    }
+
+    // ── Webhook Signature Verification & Replay Studio ──────────────────────
+    [HttpGet("webhooks/logs")]
+    public async Task<IActionResult> WebhookLogs([FromQuery] string? q = null, [FromQuery] int? page = null, [FromQuery] int? pageSize = null)
+    {
+        var all = await svc.WebhookLogsAsync(q);
+        return page.HasValue ? Ok(NotifyService.Paginate(all, page.Value, pageSize ?? 15)) : Ok(all);
+    }
+
+    [HttpPost("webhooks/verify")]
+    public async Task<IActionResult> VerifyWebhook([FromBody] WebhookVerifyReq r)
+    {
+        var (verified, expectedHex, providedHex, logId) = await svc.VerifyWebhookSignatureAsync(r.Payload ?? "", r.Secret ?? "", r.SignatureHex ?? "", r.EventType, r.TargetUrl);
+        return Ok(new { verified, expectedHex, providedHex, logId, msg = verified ? "Chữ ký HMAC-SHA256 HỢP LỆ." : "Chữ ký HMAC-SHA256 KHÔNG KHỚP!" });
+    }
+
+    [HttpPost("webhooks/dispatch")]
+    public async Task<IActionResult> DispatchWebhook([FromBody] WebhookDispatchReq r)
+    {
+        var (ok, msg, log) = await svc.DispatchSignedWebhookAsync(r.TargetUrl ?? "", r.EventType ?? "notification.event", r.Payload ?? "{}", r.Secret ?? "");
+        return ok ? Ok(new { ok, msg, log }) : BadRequest(new { error = msg, log });
+    }
+
+    [HttpPost("webhooks/{id:int}/replay")]
+    public async Task<IActionResult> ReplayWebhook(int id)
+    {
+        var (ok, msg, log) = await svc.ReplayWebhookAsync(id);
+        return ok ? Ok(new { ok, msg, log }) : BadRequest(new { error = msg });
+    }
+
     private static string MaskKey(string key) => string.IsNullOrEmpty(key) ? "" : key.Length <= 8 ? "****" : $"{key[..7]}****{key[^4..]}";
 
     private static object ToTemplateDto(Template t) => new
@@ -380,3 +601,12 @@ public class BulkDlqReq { public List<int>? Ids { get; set; } }
 public class ResolveDlqReq { public string? Note { get; set; } }
 public class RoutingRuleReq { public int Id { get; set; } public string? Code { get; set; } public string? Name { get; set; } public string? EventType { get; set; } public int Priority { get; set; } = 10; public int PrimaryChannel { get; set; } = 2; public string? FallbackChain { get; set; } public string? FallbackTemplateCode { get; set; } public int MaxRetries { get; set; } = 3; public decimal CostPerPrimaryVnd { get; set; } = 220m; public decimal CostPerFallbackVnd { get; set; } = 850m; public bool Active { get; set; } = true; }
 public class OrgReq { public string? Code { get; set; } public string? Name { get; set; } public string? TaxCode { get; set; } public string? PlanTier { get; set; } public string? WebhookCallbackUrl { get; set; } public int RateLimitPerSec { get; set; } = 50; public decimal CreditBalanceVnd { get; set; } = 10_000_000m; public bool IsActive { get; set; } = true; }
+public class AudienceSegmentReq { public int Id { get; set; } public string? Code { get; set; } public string? Name { get; set; } public string? Description { get; set; } public string? FilterRuleJson { get; set; } }
+public class AudienceContactReq { public string? FullName { get; set; } public string? Phone { get; set; } public string? Email { get; set; } public string? DeviceToken { get; set; } public string? Tags { get; set; } public bool OptInZalo { get; set; } = true; public bool OptInSms { get; set; } = true; public bool OptInEmail { get; set; } = true; public bool IsSuppressed { get; set; } }
+public class CampaignReq { public int Id { get; set; } public string? Code { get; set; } public string? Name { get; set; } public int? SegmentId { get; set; } public string? TemplateCode { get; set; } public int Channel { get; set; } = 2; public bool RespectQuietHours { get; set; } = true; public DateTime? ScheduledAt { get; set; } }
+public class ScheduleCampaignReq { public DateTime? ScheduledAt { get; set; } public bool RespectQuietHours { get; set; } = true; }
+public class AbTestReq { public int Id { get; set; } public string? Code { get; set; } public string? Name { get; set; } public string? EventType { get; set; } public int Channel { get; set; } = 2; public string? VariantATemplateCode { get; set; } public string? VariantBTemplateCode { get; set; } public int SplitPctA { get; set; } = 50; }
+public class AbRunReq { public int SampleCount { get; set; } = 200; }
+public class TripReq { public string? Reason { get; set; } }
+public class WebhookVerifyReq { public string? Payload { get; set; } public string? Secret { get; set; } public string? SignatureHex { get; set; } public string? EventType { get; set; } public string? TargetUrl { get; set; } }
+public class WebhookDispatchReq { public string? TargetUrl { get; set; } public string? EventType { get; set; } public string? Payload { get; set; } public string? Secret { get; set; } }
