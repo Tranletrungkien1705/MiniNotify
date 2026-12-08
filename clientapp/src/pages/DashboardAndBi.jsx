@@ -2,32 +2,140 @@ import React, { useEffect, useState } from 'react'
 import { useNavigate } from 'react-router-dom'
 import { api, fmtDateTime, fmtVnd } from '../api'
 import { Badge, Flash, Icon } from '../components/Ui'
+import { VinaWorkflowMap } from '../vinacore-ui/index.js'
 import { NotificationDetailDrawer } from './NotificationsAndDlq'
 
 export function Dashboard() {
   const nav = useNavigate()
   const [d, setD] = useState(null)
   const [rows, setRows] = useState([])
+  const [meta, setMeta] = useState({ providers: [], templates: 0, abTests: 0, campaigns: 0, orgs: 1 })
   const [selected, setSelected] = useState(null)
   const [err, setErr] = useState('')
 
   const load = async () => {
     try {
-      const [rd, rn] = await Promise.all([api.dashboard(), api.notifications({ page: 1, pageSize: 15 })])
+      const [rd, rn, rp, rt, rab, rc, ro] = await Promise.all([
+        api.dashboard(),
+        api.notifications({ page: 1, pageSize: 15 }),
+        api.providersHealth().catch(() => ({ data: [] })),
+        api.templates({ page: 1, pageSize: 1 }).catch(() => ({ data: { totalCount: 0 } })),
+        api.abTests({ page: 1, pageSize: 1 }).catch(() => ({ data: { totalCount: 0 } })),
+        api.campaigns({ page: 1, pageSize: 1 }).catch(() => ({ data: { totalCount: 0 } })),
+        api.orgs({ page: 1, pageSize: 1 }).catch(() => ({ data: { totalCount: 1 } }))
+      ])
       setD(rd.data)
       setRows(rn.data?.items || rn.data || [])
+      const tList = rt.data?.items || rt.data || []
+      const abList = rab.data?.items || rab.data || []
+      const cList = rc.data?.items || rc.data || []
+      const oList = ro.data?.items || ro.data || []
+      setMeta({
+        providers: rp.data || [],
+        templates: rt.data?.totalCount ?? tList.length,
+        abTests: rab.data?.totalCount ?? abList.length,
+        campaigns: rc.data?.totalCount ?? cList.length,
+        orgs: ro.data?.totalCount ?? oList.length
+      })
     } catch (e) { setErr(e.message) }
   }
-  useEffect(() => { load() }, [])
+  useEffect(() => {
+    load()
+    const onRefresh = () => load()
+    window.addEventListener('mininotify-refresh', onRefresh)
+    return () => window.removeEventListener('mininotify-refresh', onRefresh)
+  }, [])
 
   if (err) return <Flash msg={{ ok: false, text: err }} />
   if (!d) return <div className="card muted">Đang tải tổng quan thông báo…</div>
 
   const maxChan = Math.max(1, ...(d.byChannel || []).map(x => x.count))
   const maxStat = Math.max(1, d.sent, d.delivered, d.failed)
+  const openCircuits = meta.providers.filter(p => p.circuitState === 'Open').length
+  const deliveryRate = d.total ? Math.round(((d.delivered + d.sent) / d.total) * 100) : 0
+
+  const workflowSteps = [
+    {
+      id: 'b1', stepNo: 1, phase: 'input',
+      title: 'Tổ chức & Nhà cung cấp ZNS/SMS/Email',
+      subtitle: 'Cấu hình Tenant API Key & SLA ZaloOA, SMSBrand, SMTP, FCM',
+      role: 'Quản trị',
+      count: `${meta.orgs} org · ${meta.providers.length} NCC`,
+      status: 'ok',
+      to: '/providers?tab=orgs'
+    },
+    {
+      id: 'b2', stepNo: 2, phase: 'input',
+      title: 'Soạn Mẫu Tin & Bảng giá Nhà mạng',
+      subtitle: 'Soạn biến {{code}}, đếm Segment SMS & bảng giá ZNS/SMS',
+      role: 'Marketing',
+      count: meta.templates,
+      countLabel: 'mẫu tin',
+      status: 'ok',
+      to: '/templates?tab=pricing'
+    },
+    {
+      id: 'b3', stepNo: 3, phase: 'approve',
+      title: 'Duyệt Mẫu 4 mắt & Thử nghiệm A/B',
+      subtitle: 'Kiểm duyệt 4 mắt trước publish & đo CTR Uplift mẫu A/B',
+      role: 'Kiểm soát',
+      count: meta.abTests,
+      countLabel: 'A/B test',
+      status: 'ok',
+      to: '/ab-tests?tab=approval'
+    },
+    {
+      id: 'b4', stepNo: 4, phase: 'process',
+      title: 'Chiến dịch & Đẩy Hàng đợi Outbox',
+      subtitle: 'Lập lịch Audience (tuân thủ giờ im lặng) & đẩy Outbox đa kênh',
+      role: 'Vận hành',
+      count: meta.campaigns,
+      countLabel: 'chiến dịch',
+      status: 'ok',
+      to: '/campaigns'
+    },
+    {
+      id: 'b5', stepNo: 5, phase: 'process',
+      title: 'Auto-Fallback ZNS→SMS & Circuit Breaker',
+      subtitle: 'Ngắt mạch cầu dao 0ms khi NCC lỗi & tự động chuyển kênh dự phòng',
+      role: 'Hệ thống',
+      count: openCircuits > 0 ? `${openCircuits} Circuit mở` : `${meta.providers.length} Closed`,
+      pendingCount: openCircuits,
+      status: openCircuits > 0 ? 'danger' : 'ok',
+      to: '/providers'
+    },
+    {
+      id: 'b6', stepNo: 6, phase: 'finance',
+      title: 'Hàng đợi Lỗi DLQ & Đối soát Cước',
+      subtitle: 'Sửa payload DLQ Requeue hàng loạt & đối soát cước nhà mạng',
+      role: 'Kế toán',
+      count: d.dlqActiveCount ?? 0,
+      countLabel: 'DLQ',
+      pendingCount: d.dlqActiveCount ?? 0,
+      status: (d.dlqActiveCount ?? 0) > 0 ? 'warn' : 'ok',
+      to: '/dlq?tab=reconcile'
+    },
+    {
+      id: 'b7', stepNo: 7, phase: 'done',
+      title: 'Phễu Giao tin, OTP SLA & Chi phí',
+      subtitle: 'Theo dõi Acceptance/Delivered, tỷ lệ cứu vãn & tiết kiệm ZNS',
+      role: 'Quản lý',
+      count: `${deliveryRate}% đạt`,
+      status: 'ok',
+      to: '/reports'
+    }
+  ]
 
   return (
     <>
+      <VinaWorkflowMap
+        title="Bản đồ Luồng Thông báo Đa kênh & Outbox (7 Bước)"
+        subtitle="Lọc theo vai trò hoặc bấm vào từng bước để đi thẳng tới màn hình kiểm soát, A/B Test, Circuit Breaker hay Đối soát cước."
+        steps={workflowSteps}
+        activeStepId="b1"
+        onSelectStep={(step) => step?.to && nav(step.to)}
+      />
+
       <div className="kpi-grid">
         <div className="kpi">
           <div className="kpi-top"><span className="kpi-label">Tổng thông báo</span><div className="kpi-icon"><Icon name="send" size={17} /></div></div>

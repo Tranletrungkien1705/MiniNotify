@@ -1,4 +1,5 @@
 import React, { useEffect, useState } from 'react'
+import { useSearchParams } from 'react-router-dom'
 import { api, CHANNELS, NSTATUS, fmtDateTime, fmtVnd, parseLogs } from '../api'
 import { Badge, Drawer, Field, Flash, Icon, Modal, Pager } from '../components/Ui'
 
@@ -215,7 +216,18 @@ export function Notifications() {
 }
 
 export function DlqWorkbench() {
+  const [sp, setSp] = useSearchParams()
+  const [tab, setTabState] = useState(sp.get('tab') === 'reconcile' ? 'reconcile' : 'dlq')
+  const setTab = (next) => {
+    setTabState(next)
+    setSp({ tab: next }, { replace: true })
+  }
+  useEffect(() => {
+    const t = sp.get('tab')
+    if (t === 'dlq' || t === 'reconcile') setTabState(t)
+  }, [sp])
   const [paged, setPaged] = useState({ items: [], totalCount: 0, page: 1, pageSize: 15, totalPages: 1 })
+  const [bi, setBi] = useState(null)
   const [channel, setChannel] = useState('')
   const [q, setQ] = useState('')
   const [includeResolved, setIncludeResolved] = useState(false)
@@ -228,14 +240,18 @@ export function DlqWorkbench() {
 
   const load = async () => {
     try {
-      const r = await api.dlq({
-        channel: channel === '' ? null : Number(channel),
-        q: q.trim() || null,
-        includeResolved,
-        page,
-        pageSize
-      })
+      const [r, rbi] = await Promise.all([
+        api.dlq({
+          channel: channel === '' ? null : Number(channel),
+          q: q.trim() || null,
+          includeResolved,
+          page,
+          pageSize
+        }),
+        api.notifyBi().catch(() => ({ data: null }))
+      ])
       setPaged(r.data)
+      if (rbi.data) setBi(rbi.data)
       setCheckedIds([])
     } catch (e) { setMsg({ ok: false, text: e.message }) }
   }
@@ -287,6 +303,83 @@ export function DlqWorkbench() {
   return (
     <>
       <Flash msg={msg} />
+      <div className="tabs">
+        <button type="button" className={`tab-btn ${tab === 'dlq' ? 'active' : ''}`} onClick={() => setTab('dlq')}>
+          Hàng đợi Lỗi Dead-Letter (DLQ · {paged.totalCount})
+        </button>
+        <button type="button" className={`tab-btn ${tab === 'reconcile' ? 'active' : ''}`} onClick={() => setTab('reconcile')}>
+          Đối soát Cước Viễn thông &amp; Bù trừ DLQ (Kế toán)
+        </button>
+      </div>
+
+      {tab === 'reconcile' ? (
+        <div className="card">
+          <div className="card-header">
+            <div>
+              <h1 className="card-title">Đối soát Cước Nhà mạng &amp; Bù trừ Tin lỗi DLQ (ZNS / SMS / Email)</h1>
+              <div className="muted">Tổng hợp sản lượng tính cước thực tế, đối chiếu số segment SMS/ZNS, chi phí thất bại DLQ và mức tiết kiệm từ Auto-Fallback</div>
+            </div>
+            <div className="row" style={{ gap: 8 }}>
+              <button type="button" className="btn ghost sm" onClick={() => api.exportBiXlsx().catch(e => setMsg({ ok: false, text: e.message }))}>
+                <Icon name="excel" size={14} /> Xuất Đối soát Excel (.xlsx)
+              </button>
+              <button type="button" className="btn sm" onClick={() => api.exportBiPdf().catch(e => setMsg({ ok: false, text: e.message }))}>
+                <Icon name="pdf" size={14} /> In Bảng kê PDF
+              </button>
+            </div>
+          </div>
+
+          {bi ? (
+            <>
+              <div className="kpi-grid">
+                <div className="kpi">
+                  <div className="kpi-label">Tổng Cước Phát sinh Kỳ này</div>
+                  <div className="kpi-val">{fmtVnd(bi.totalCostVnd)}</div>
+                  <div className="kpi-sub"><span>{bi.total} bản tin trên {bi.byChannel?.length || 0} kênh</span></div>
+                </div>
+                <div className="kpi">
+                  <div className="kpi-label">Tiết kiệm Nhờ Định tuyến ZNS</div>
+                  <div className="kpi-val" style={{ color: 'var(--ok)' }}>{fmtVnd(bi.znsSavingsVnd)}</div>
+                  <div className="kpi-sub"><span>Cứu vãn Auto-Fallback: {bi.fallbackRescueRatePct}%</span></div>
+                </div>
+                <div className="kpi">
+                  <div className="kpi-label">Tin lỗi DLQ (Chờ khấu trừ/Retry)</div>
+                  <div className="kpi-val" style={{ color: bi.dlqActiveCount > 0 ? 'var(--err)' : 'var(--ok)' }}>{bi.dlqActiveCount}</div>
+                  <div className="kpi-sub"><span>Đã đối soát đóng: {bi.dlqResolvedCount}</span></div>
+                </div>
+              </div>
+
+              <div className="table-wrap">
+                <table>
+                  <thead>
+                    <tr>
+                      <th>Kênh / Nhà mạng</th><th className="right">Tổng gửi</th><th className="right">Đã giao</th>
+                      <th className="right">Thất bại / DLQ</th><th className="right">Segments</th>
+                      <th className="right">Đơn giá TB/tin</th><th className="right">Tổng cước đối soát</th>
+                    </tr>
+                  </thead>
+                  <tbody>
+                    {(bi.byChannel || []).map(c => (
+                      <tr key={c.channel}>
+                        <td><span className="badge primary">{c.channel}</span></td>
+                        <td className="right tnum">{c.total}</td>
+                        <td className="right tnum" style={{ color: 'var(--ok)', fontWeight: 700 }}>{c.delivered}</td>
+                        <td className="right tnum" style={{ color: c.dlq > 0 ? 'var(--err)' : 'var(--muted)' }}>{c.failed} ({c.dlq} DLQ)</td>
+                        <td className="right tnum">{c.totalSegments}</td>
+                        <td className="right tnum">{fmtVnd(c.costPerDeliveredVnd ?? c.avgCostVnd)}</td>
+                        <td className="right tnum"><strong>{fmtVnd(c.totalCostVnd)}</strong></td>
+                      </tr>
+                    ))}
+                  </tbody>
+                </table>
+              </div>
+            </>
+          ) : (
+            <div className="muted">Đang tải số liệu đối soát cước…</div>
+          )}
+        </div>
+      ) : (
+      <>
       <div className="card">
         <div className="card-header">
           <div>
@@ -389,6 +482,8 @@ export function DlqWorkbench() {
 
         <Pager page={paged.page} pageSize={paged.pageSize} totalCount={paged.totalCount} totalPages={paged.totalPages} onPage={setPage} onPageSize={s => { setPageSize(s); setPage(1) }} />
       </div>
+      </>
+      )}
 
       {inspectItem && editForm && (
         <Modal wide title={`Sửa Payload & Requeue DLQ #${inspectItem.id}`} onClose={() => setInspectItem(null)}

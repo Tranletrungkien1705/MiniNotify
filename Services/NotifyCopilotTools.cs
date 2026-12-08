@@ -24,6 +24,7 @@ public static class NotifyPlatformRegistration
         {
             opts.ConnectionString = connectionString;
             opts.SystemCode = "MiniNotify";
+            opts.GeminiModel = VinaGeminiOpenAiClient.DefaultGeminiModel;
             opts.Persona = new VinaCopilotPersona(
                 BotName: "NotifyCopilot",
                 SystemCode: "MiniNotify",

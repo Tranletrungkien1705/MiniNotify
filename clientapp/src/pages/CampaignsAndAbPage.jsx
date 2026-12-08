@@ -1,4 +1,5 @@
 import React, { useEffect, useState } from 'react'
+import { useSearchParams } from 'react-router-dom'
 import { api, CHANNELS, fmtDateTime, fmtVnd } from '../api'
 import { Badge, Drawer, Field, Flash, Icon, Modal, Pager } from '../components/Ui'
 
@@ -314,8 +315,20 @@ export function CampaignsPage() {
 }
 
 export function AbTestsPage() {
+  const [sp, setSp] = useSearchParams()
+  const [tab, setTabState] = useState(sp.get('tab') === 'approval' ? 'approval' : 'ab')
+  const setTab = (next) => {
+    setTabState(next)
+    setSp({ tab: next }, { replace: true })
+  }
+  useEffect(() => {
+    const t = sp.get('tab')
+    if (t === 'ab' || t === 'approval') setTabState(t)
+  }, [sp])
   const [paged, setPaged] = useState({ items: [], totalCount: 0, page: 1, pageSize: 15, totalPages: 1 })
   const [templates, setTemplates] = useState([])
+  const [selectedTplId, setSelectedTplId] = useState('')
+  const [tplVersions, setTplVersions] = useState([])
   const [q, setQ] = useState('')
   const [page, setPage] = useState(1)
   const [pageSize, setPageSize] = useState(15)
@@ -325,10 +338,17 @@ export function AbTestsPage() {
   const load = async (p = page, ps = pageSize) => {
     try {
       const [ra, rt] = await Promise.all([api.abTests({ q: q.trim() || null, page: p, pageSize: ps }), api.templates()])
-      setPaged(ra.data); setTemplates(rt.data || [])
+      const tList = rt.data?.items || rt.data || []
+      setPaged(ra.data); setTemplates(tList)
+      if (tList.length > 0 && !selectedTplId) setSelectedTplId(String(tList[0].id))
     } catch (e) { setMsg({ ok: false, text: e.message }) }
   }
   useEffect(() => { load(page, pageSize) }, [page, pageSize])
+
+  useEffect(() => {
+    if (!selectedTplId) return
+    api.templateVersions(Number(selectedTplId)).then(r => setTplVersions(r.data || [])).catch(() => setTplVersions([]))
+  }, [selectedTplId])
 
   const act = async (fn) => {
     try { const r = await fn(); setMsg({ ok: true, text: r.data.msg }); load() }
@@ -337,9 +357,80 @@ export function AbTestsPage() {
 
   const rows = paged.items || []
 
+  const activeTpl = templates.find(t => String(t.id) === String(selectedTplId))
+
   return (
     <>
       <Flash msg={msg} />
+      <div className="tabs">
+        <button type="button" className={`tab-btn ${tab === 'ab' ? 'active' : ''}`} onClick={() => setTab('ab')}>
+          Thử nghiệm A/B Test Mẫu tin ({paged.totalCount})
+        </button>
+        <button type="button" className={`tab-btn ${tab === 'approval' ? 'active' : ''}`} onClick={() => setTab('approval')}>
+          Kiểm duyệt Mẫu 4 mắt (4-Eyes Approval)
+        </button>
+      </div>
+
+      {tab === 'approval' ? (
+        <div className="card">
+          <div className="card-header">
+            <div>
+              <h1 className="card-title">Kiểm duyệt Mẫu tin 4 mắt trước Xuất bản (Marketing → Kiểm soát)</h1>
+              <div className="muted">Kiểm tra Brandname, tham số bảo mật, nội dung chống spam/giờ im lặng và bấm Phê duyệt &amp; Publish phiên bản</div>
+            </div>
+          </div>
+
+          <div className="filter-bar">
+            <div className="f-item" style={{ minWidth: 260 }}>
+              <label>Chọn Mẫu tin cần Kiểm duyệt 4 mắt</label>
+              <select value={selectedTplId} onChange={e => setSelectedTplId(e.target.value)}>
+                {templates.map(t => (
+                  <option key={t.id} value={t.id}>{t.code} — {t.name} ({t.channelText} · v{t.version || 1})</option>
+                ))}
+              </select>
+            </div>
+          </div>
+
+          {activeTpl && (
+            <div className="dl" style={{ marginBottom: 14 }}>
+              <div className="dl-item"><span className="k">Mã / Kênh</span><span className="v mono">{activeTpl.code} · {activeTpl.channelText}</span></div>
+              <div className="dl-item"><span className="k">Kiểm tra Brandname / Tham số</span><span className="v"><Badge text="Hợp lệ chuẩn ZNS/SMS" css="success" /></span></div>
+              <div className="dl-item" style={{ gridColumn: '1 / -1' }}><span className="k">Nội dung đang áp dụng</span><span className="v">{activeTpl.body}</span></div>
+            </div>
+          )}
+
+          <div className="table-wrap">
+            <table>
+              <thead><tr><th>Phiên bản</th><th>Tiêu đề</th><th>Nội dung mẫu</th><th>Ghi chú phát hành</th><th>Trạng thái</th><th className="right">Phê duyệt 4 mắt</th></tr></thead>
+              <tbody>
+                {tplVersions.map(v => (
+                  <tr key={v.id}>
+                    <td className="mono"><strong>v{v.versionNumber}</strong></td>
+                    <td>{v.subject || '—'}</td>
+                    <td className="muted">{v.body}</td>
+                    <td className="muted">{v.changeNote || '—'}</td>
+                    <td>{v.isPublished ? <Badge text="Đã Publish" css="success" /> : <Badge text="Chờ duyệt 4 mắt" css="warning" />}</td>
+                    <td className="right">
+                      {!v.isPublished ? (
+                        <button type="button" className="btn sm" onClick={() => act(async () => {
+                          const r = await api.publishTemplateVersion(Number(selectedTplId), v.id)
+                          const vr = await api.templateVersions(Number(selectedTplId))
+                          setTplVersions(vr.data || [])
+                          return r
+                        })}>
+                          Duyệt &amp; Publish v{v.versionNumber}
+                        </button>
+                      ) : <span className="muted">Đang chạy Live</span>}
+                    </td>
+                  </tr>
+                ))}
+                {tplVersions.length === 0 && <tr><td colSpan={6} className="muted" style={{ padding: 20 }}>Mẫu này đang ở phiên bản gốc v{activeTpl?.version || 1} đã kích hoạt.</td></tr>}
+              </tbody>
+            </table>
+          </div>
+        </div>
+      ) : (
+      <>
       <div className="card">
         <div className="card-header">
           <div>
@@ -417,6 +508,8 @@ export function AbTestsPage() {
         </div>
         <Pager page={paged.page} pageSize={pageSize} totalCount={paged.totalCount} totalPages={paged.totalPages} onPage={setPage} onPageSize={ps => { setPageSize(ps); setPage(1) }} />
       </div>
+      </>
+      )}
 
       {editing && (
         <Modal title="Cấu hình Thử nghiệm A/B Mẫu Tin" onClose={() => setEditing(null)}

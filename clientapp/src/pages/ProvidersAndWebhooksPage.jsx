@@ -1,12 +1,28 @@
 import React, { useEffect, useState } from 'react'
+import { useNavigate, useSearchParams } from 'react-router-dom'
 import { api, fmtDateTime } from '../api'
 import { Badge, Field, Flash, Icon, Pager } from '../components/Ui'
 
 export function ProvidersPage() {
+  const nav = useNavigate()
+  const [sp, setSp] = useSearchParams()
+  const [tab, setTabState] = useState(sp.get('tab') === 'orgs' ? 'orgs' : 'providers')
+  const setTab = (next) => {
+    setTabState(next)
+    setSp({ tab: next }, { replace: true })
+  }
+  useEffect(() => {
+    const t = sp.get('tab')
+    if (t === 'providers' || t === 'orgs') setTabState(t)
+  }, [sp])
   const [rows, setRows] = useState([])
+  const [orgs, setOrgs] = useState([])
   const [msg, setMsg] = useState(null)
 
-  const load = () => api.providersHealth().then(r => setRows(r.data || [])).catch(e => setMsg({ ok: false, text: e.message }))
+  const load = () => Promise.all([
+    api.providersHealth().then(r => setRows(r.data || [])),
+    api.orgs().then(r => setOrgs(r.data?.items || r.data || []))
+  ]).catch(e => setMsg({ ok: false, text: e.message }))
   useEffect(() => { load() }, [])
 
   const act = async (fn) => {
@@ -39,6 +55,16 @@ export function ProvidersPage() {
         </div>
       </div>
 
+      <div className="tabs">
+        <button type="button" className={`tab-btn ${tab === 'providers' ? 'active' : ''}`} onClick={() => setTab('providers')}>
+          Nhà cung cấp ZNS/SMS/Email &amp; Circuit Breaker ({rows.length})
+        </button>
+        <button type="button" className={`tab-btn ${tab === 'orgs' ? 'active' : ''}`} onClick={() => setTab('orgs')}>
+          Tổ chức &amp; API Keys Multi-Tenant ({orgs.length})
+        </button>
+      </div>
+
+      {tab === 'providers' ? (
       <div className="card">
         <div className="card-header">
           <div>
@@ -99,6 +125,40 @@ export function ProvidersPage() {
           </table>
         </div>
       </div>
+      ) : (
+      <div className="card">
+        <div className="card-header">
+          <div>
+            <h1 className="card-title">Quản trị Tổ chức (Multi-Tenant) &amp; Cấu hình Kết nối Nhà mạng</h1>
+            <div className="muted">Chuyển đổi Tenant đang hoạt động, kiểm tra API Key &amp; trạng thái kích hoạt trước khi cấu hình mẫu tin</div>
+          </div>
+          <button type="button" className="btn sm" onClick={() => nav('/masters/orgs')}>
+            <Icon name="org" size={14} /> Mở Quản trị Tổ chức Đầy đủ
+          </button>
+        </div>
+        <div className="table-wrap">
+          <table>
+            <thead><tr><th>Mã Org</th><th>Tên Tổ chức</th><th>API Key</th><th>Trạng thái</th><th className="right">Thao tác</th></tr></thead>
+            <tbody>
+              {orgs.map(o => (
+                <tr key={o.id}>
+                  <td className="mono" style={{ fontWeight: 700 }}>{o.code}</td>
+                  <td><strong>{o.name}</strong></td>
+                  <td className="mono muted">{o.apiKey ? `${o.apiKey.slice(0, 14)}...` : '—'}</td>
+                  <td><Badge text={o.isActive ? 'Hoạt động' : 'Tạm khóa'} css={o.isActive ? 'success' : 'secondary'} /></td>
+                  <td className="right">
+                    <button type="button" className="btn ghost xs" onClick={async () => { await api.switchOrg(o.id); window.location.reload() }}>
+                      Chuyển sang Tenant này
+                    </button>
+                  </td>
+                </tr>
+              ))}
+              {orgs.length === 0 && <tr><td colSpan={5} className="muted" style={{ padding: 20 }}>Chưa có dữ liệu tổ chức.</td></tr>}
+            </tbody>
+          </table>
+        </div>
+      </div>
+      )}
     </>
   )
 }

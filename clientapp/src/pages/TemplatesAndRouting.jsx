@@ -1,10 +1,31 @@
 import React, { useEffect, useMemo, useState } from 'react'
-import { useNavigate } from 'react-router-dom'
+import { useNavigate, useSearchParams } from 'react-router-dom'
 import { api, CHANNELS, fmtDateTime, fmtVnd } from '../api'
 import { Badge, Drawer, Field, Flash, Icon, Modal, Pager } from '../components/Ui'
 
+const CARRIER_RATES = [
+  { carrier: 'Zalo Cloud (ZNS)', channel: 'Zalo ZNS', tier: 'OTP / Xác thực COD', unitVnd: 220, sla: '< 1.2s · SLA 99.9%', note: 'Tiết kiệm ~70% so với SMS OTP Brandname' },
+  { carrier: 'Zalo Cloud (ZNS)', channel: 'Zalo ZNS', tier: 'Giao dịch / Vận đơn', unitVnd: 300, sla: '< 1.8s · CTA Nút bấm', note: 'Hỗ trợ QR, theo dõi đơn hàng, đánh giá CSAT' },
+  { carrier: 'Viettel Brandname', channel: 'SMS CSKH', tier: 'OTP / CSKH (160 ký tự)', unitVnd: 750, sla: '< 2.5s · 3 nhà mạng', note: 'Tự động Fallback khi khách không có Zalo' },
+  { carrier: 'VNPT / MobiFone SMS', channel: 'SMS CSKH', tier: 'Tin nhắn Thương hiệu (QC/CSKH)', unitVnd: 820, sla: '< 3.0s · Chặn giờ im lặng', note: 'Tính thêm segment nếu vượt 160 GSM-7 / 70 Unicode' },
+  { carrier: 'AWS SES / VinaSMTP', channel: 'Email', tier: 'Giao dịch / Hóa đơn TT78', unitVnd: 15, sla: 'DKIM/SPF · Đính kèm PDF/XML', note: 'Chi phí cực thấp cho chứng từ điện tử' },
+  { carrier: 'Firebase FCM / APNs', channel: 'Push / Hook', tier: 'App Push & Webhook HMAC', unitVnd: 0, sla: '< 300ms · Miễn phí cước', note: 'Ưu tiên cho app nội bộ & đồng bộ OMS/ERP' }
+]
+
 export function Templates() {
   const nav = useNavigate()
+  const [sp, setSp] = useSearchParams()
+  const [pageTab, setPageTabState] = useState(sp.get('tab') === 'pricing' ? 'pricing' : 'templates')
+  const setPageTab = (next) => {
+    setPageTabState(next)
+    setSp({ tab: next }, { replace: true })
+  }
+  useEffect(() => {
+    const t = sp.get('tab')
+    if (t === 'templates' || t === 'pricing') setPageTabState(t)
+  }, [sp])
+  const [simVolume, setSimVolume] = useState(50000)
+  const [simZnsShare, setSimZnsShare] = useState(75)
   const [paged, setPaged] = useState({ items: [], totalCount: 0, page: 1, pageSize: 15, totalPages: 1 })
   const [q, setQ] = useState('')
   const [channel, setChannel] = useState('')
@@ -36,9 +57,75 @@ export function Templates() {
     } catch (ex) { setMsg({ ok: false, text: ex.message }) }
   }
 
+  const znsCount = Math.round((Number(simVolume || 0) * Number(simZnsShare || 0)) / 100)
+  const smsFallbackCount = Math.max(0, Number(simVolume || 0) - znsCount)
+  const hybridCost = znsCount * 220 + smsFallbackCount * 750
+  const allSmsCost = Number(simVolume || 0) * 780
+  const monthlySaving = Math.max(0, allSmsCost - hybridCost)
+
   return (
     <>
       <Flash msg={msg} />
+      <div className="tabs">
+        <button type="button" className={`tab-btn ${pageTab === 'templates' ? 'active' : ''}`} onClick={() => setPageTab('templates')}>
+          Soạn Mẫu tin &amp; Live Variable Tester ({paged.totalCount})
+        </button>
+        <button type="button" className={`tab-btn ${pageTab === 'pricing' ? 'active' : ''}`} onClick={() => setPageTab('pricing')}>
+          Bảng giá Nhà mạng &amp; Dự toán Cước ZNS/SMS
+        </button>
+      </div>
+
+      {pageTab === 'pricing' ? (
+        <div className="card">
+          <div className="card-header">
+            <div>
+              <h1 className="card-title">Bảng giá Nhà mạng &amp; Bộ Dự toán Chi phí Kênh (ZNS vs SMS Brandname)</h1>
+              <div className="muted">So sánh đơn giá cước thực tế giữa Zalo ZNS, SMS Brandname (Viettel/VNPT/MobiFone), Email &amp; Push trước khi chốt mẫu chiến dịch</div>
+            </div>
+            <button type="button" className="btn sm" onClick={() => setPageTab('templates')}>
+              <Icon name="tpl" size={14} /> Quay lại Soạn Mẫu
+            </button>
+          </div>
+
+          <div className="filter-bar">
+            <div className="f-item" style={{ maxWidth: 220 }}>
+              <label>Sản lượng dự kiến / tháng (tin)</label>
+              <input type="number" min="100" step="1000" value={simVolume} onChange={e => setSimVolume(Number(e.target.value || 0))} />
+            </div>
+            <div className="f-item" style={{ maxWidth: 240 }}>
+              <label>Tỷ lệ phát thành công qua Zalo ZNS ({simZnsShare}%)</label>
+              <input type="range" min="0" max="100" value={simZnsShare} onChange={e => setSimZnsShare(Number(e.target.value))} />
+            </div>
+            <div className="kpi" style={{ padding: '8px 14px', minWidth: 210 }}>
+              <div className="kpi-label">Chi phí Hybrid (ZNS + SMS)</div>
+              <div className="kpi-val" style={{ fontSize: 17 }}>{fmtVnd(hybridCost)}</div>
+            </div>
+            <div className="kpi" style={{ padding: '8px 14px', minWidth: 210 }}>
+              <div className="kpi-label">Tiết kiệm so với 100% SMS</div>
+              <div className="kpi-val" style={{ fontSize: 17, color: 'var(--ok)' }}>{fmtVnd(monthlySaving)}</div>
+            </div>
+          </div>
+
+          <div className="table-wrap">
+            <table>
+              <thead><tr><th>Nhà cung cấp / Cổng</th><th>Kênh</th><th>Loại tin / Phân hạng</th><th className="right">Đơn giá / tin</th><th>SLA &amp; Cam kết</th><th>Ghi chú tối ưu</th></tr></thead>
+              <tbody>
+                {CARRIER_RATES.map((r, i) => (
+                  <tr key={i}>
+                    <td><strong>{r.carrier}</strong></td>
+                    <td><span className="badge primary">{r.channel}</span></td>
+                    <td>{r.tier}</td>
+                    <td className="right tnum" style={{ fontWeight: 700, color: r.unitVnd <= 300 ? 'var(--ok)' : 'var(--text)' }}>{fmtVnd(r.unitVnd)}</td>
+                    <td className="muted">{r.sla}</td>
+                    <td className="muted">{r.note}</td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
+        </div>
+      ) : (
+      <>
       <div className="card">
         <div className="card-header">
           <h1 className="card-title">Mẫu thông báo, Phiên bản & Live Variable Tester</h1>
@@ -130,6 +217,8 @@ export function Templates() {
 
         <Pager page={paged.page} pageSize={paged.pageSize} totalCount={paged.totalCount} totalPages={paged.totalPages} onPage={setPage} onPageSize={s => { setPageSize(s); setPage(1) }} />
       </div>
+      </>
+      )}
 
       {edit && (
         <TemplateDrawer

@@ -2,7 +2,7 @@ import React, { useEffect, useMemo, useState } from 'react'
 import { Routes, Route, NavLink, Outlet, useLocation, useNavigate } from 'react-router-dom'
 import { api } from './api'
 import { Icon, Modal } from './components/Ui'
-import { VinaCopilotDrawer, VinaConsentCheckbox, submitVinaConsent } from './vinacore-ui/index.js'
+import { VinaWorkflowMap, VinaCopilotDrawer, VinaConsentCheckbox, submitVinaConsent } from './vinacore-ui/index.js'
 import { Dashboard, BiReports } from './pages/DashboardAndBi'
 import { Notifications, DlqWorkbench } from './pages/NotificationsAndDlq'
 import { Templates, RoutingRules } from './pages/TemplatesAndRouting'
@@ -15,32 +15,45 @@ const MODULES = [
     key: 'overview', label: 'Tổng quan & BI', icon: 'dash', path: '/',
     match: (p) => p === '/' || p.startsWith('/reports'),
     subs: [
-      { to: '/', label: 'Bảng điều khiển', icon: 'dash', end: true, group: 'Giám sát & BI' },
-      { to: '/reports', label: 'Báo cáo Delivery & Cost BI', icon: 'bar', group: 'Giám sát & BI' }
+      { to: '/', label: 'Tổng quan Luồng Omnichannel', icon: 'dash', end: true, group: 'Tầng 4 · BI & OTP SLA (B7)' },
+      { to: '/reports', label: 'B7 · Phễu Giao tin, SLA & Cước', icon: 'bar', group: 'Tầng 4 · BI & OTP SLA (B7)' }
     ]
   },
   {
-    key: 'ops', label: 'Vận hành & Chiến dịch', icon: 'send', path: '/notifications',
-    match: (p) => p.startsWith('/notifications') || p.startsWith('/dlq') || p.startsWith('/send') || p.startsWith('/campaigns') || p.startsWith('/ab-tests'),
+    key: 'catalog', label: 'Tổ chức & Mẫu tin', icon: 'tpl', path: '/providers',
+    match: (p) => p.startsWith('/providers') || p.startsWith('/templates') || p.startsWith('/masters'),
     subs: [
-      { to: '/notifications', label: 'Nhật ký Thông báo', icon: 'list', group: 'Vận hành gửi tin' },
-      { to: '/campaigns', label: 'Chiến dịch & Audience', icon: 'clock', group: 'Vận hành gửi tin' },
-      { to: '/ab-tests', label: 'A/B Test Mẫu tin', icon: 'flask', group: 'Vận hành gửi tin' },
-      { to: '/dlq', label: 'Dead-Letter Queue (DLQ)', icon: 'dlq', group: 'Vận hành gửi tin' },
-      { to: '/send', label: 'Gửi & Smart Routing', icon: 'send', group: 'Vận hành gửi tin' }
+      { to: '/providers', label: 'B1 · Tổ chức & NCC ZNS/SMS/Email', icon: 'shield', group: 'Tầng 1 · Hạ tầng & Mẫu tin (B1–B2)' },
+      { to: '/templates', label: 'B2 · Soạn Mẫu & Bảng giá Cước', icon: 'tpl', group: 'Tầng 1 · Hạ tầng & Mẫu tin (B1–B2)' },
+      { to: '/masters/orgs', label: 'Quản trị Tenant & API Keys', icon: 'org', group: 'Tầng 1 · Hạ tầng & Mẫu tin (B1–B2)' }
     ]
   },
   {
-    key: 'catalog', label: 'Mẫu, SLA & Webhook', icon: 'tpl', path: '/templates',
-    match: (p) => p.startsWith('/templates') || p.startsWith('/routing') || p.startsWith('/providers') || p.startsWith('/webhooks') || p.startsWith('/masters'),
+    key: 'ops', label: 'Duyệt Mẫu & Outbox', icon: 'send', path: '/campaigns',
+    match: (p) => p.startsWith('/ab-tests') || p.startsWith('/campaigns') || p.startsWith('/send') || p.startsWith('/notifications'),
     subs: [
-      { to: '/templates', label: 'Mẫu tin & Phiên bản', icon: 'tpl', group: 'Cấu hình & Master Data' },
-      { to: '/routing', label: 'Luật định tuyến & Fallback', icon: 'route', group: 'Cấu hình & Master Data' },
-      { to: '/providers', label: 'Provider SLA & Circuit', icon: 'shield', group: 'Hệ thống & Tích hợp' },
-      { to: '/webhooks', label: 'Webhook Studio', icon: 'hook', group: 'Hệ thống & Tích hợp' },
-      { to: '/masters/orgs', label: 'Tổ chức & API Keys', icon: 'org', group: 'Hệ thống & Tích hợp' }
+      { to: '/ab-tests', label: 'B3 · Duyệt Mẫu 4 mắt & A/B Test', icon: 'flask', group: 'Tầng 2 · Kiểm soát & Outbox (B3–B4)' },
+      { to: '/campaigns', label: 'B4 · Chiến dịch & Audience', icon: 'clock', group: 'Tầng 2 · Kiểm soát & Outbox (B3–B4)' },
+      { to: '/send', label: 'Gửi Smart Routing & Batch', icon: 'send', group: 'Tầng 2 · Kiểm soát & Outbox (B3–B4)' },
+      { to: '/notifications', label: 'Nhật ký Hàng đợi Outbox', icon: 'list', group: 'Tầng 2 · Kiểm soát & Outbox (B3–B4)' }
+    ]
+  },
+  {
+    key: 'control', label: 'Fallback & DLQ', icon: 'dlq', path: '/dlq',
+    match: (p) => p.startsWith('/routing') || p.startsWith('/dlq') || p.startsWith('/webhooks'),
+    subs: [
+      { to: '/routing', label: 'B5 · Auto-Fallback ZNS→SMS', icon: 'route', group: 'Tầng 3 · Định tuyến, DLQ & Cước (B5–B6)' },
+      { to: '/dlq', label: 'B6 · Hàng đợi Lỗi DLQ & Đối soát', icon: 'dlq', group: 'Tầng 3 · Định tuyến, DLQ & Cước (B5–B6)' },
+      { to: '/webhooks', label: 'Webhook HMAC-SHA256 & Replay', icon: 'hook', group: 'Tầng 3 · Định tuyến, DLQ & Cước (B5–B6)' }
     ]
   }
+]
+
+const SIDEBAR_TIERS = [
+  ...MODULES[1].subs,
+  ...MODULES[2].subs,
+  ...MODULES[3].subs,
+  ...MODULES[0].subs
 ]
 
 const ALL_SUBS = MODULES.flatMap(m => m.subs)
@@ -109,7 +122,7 @@ function Layout({ orgState }) {
     return q ? all.filter(x => x.label.toLowerCase().includes(q) || x.cat.toLowerCase().includes(q)) : all
   }, [cmdQ])
 
-  const filteredSubs = ALL_SUBS.filter(s => !subFilter || s.label.toLowerCase().includes(subFilter.toLowerCase()))
+  const filteredSubs = SIDEBAR_TIERS.filter(s => !subFilter || `${s.label} ${s.group}`.toLowerCase().includes(subFilter.toLowerCase()))
 
   const handleOrgSwitch = async (id) => {
     await api.switchOrg(id)
@@ -285,7 +298,9 @@ function Layout({ orgState }) {
         key={notifyRole}
         botName="NotifyCopilot"
         roleLabel={notifyRole}
-        welcomeMessage="Xin chào! Tôi là NotifyCopilot — trợ lý Vận hành ZNS/SMS/Email & Marketing của MiniNotify. Hãy hỏi trạng thái Provider SLA/Circuit Breaker, danh sách lỗi DLQ, báo cáo tiết kiệm ZNS hoặc gửi thử thông báo (có Thẻ Xác Nhận)."
+        providerLabel="Gemini 3.5 Flash"
+        welcomeMessage="Xin chào! Tôi là NotifyCopilot (Gemini 3.5 Flash AI v1.2.0) — trợ lý Vận hành ZNS/SMS/Email & Marketing của MiniNotify. Hãy hỏi trạng thái Provider SLA/Circuit Breaker, danh sách lỗi DLQ, báo cáo tiết kiệm ZNS hoặc gửi thử thông báo (có Thẻ Xác Nhận)."
+        onActionConfirmed={() => window.dispatchEvent(new CustomEvent('mininotify-refresh'))}
         suggestedPrompts={[
           'Kiểm tra trạng thái Provider SLA và Circuit Breaker hiện tại',
           'Báo cáo BI chi phí và mức tiết kiệm nhờ ZNS',
