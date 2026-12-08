@@ -488,7 +488,7 @@ public static class Seeder
         {
             "CREATE SCHEMA IF NOT EXISTS mininotify",
             "CREATE TABLE IF NOT EXISTS mininotify.\"Orgs\" (\"Id\" uuid PRIMARY KEY, \"Code\" text NOT NULL DEFAULT '', \"Name\" text NOT NULL DEFAULT '', \"TaxCode\" text NULL, \"PlanTier\" text NOT NULL DEFAULT 'Business', \"WebhookCallbackUrl\" text NULL, \"RateLimitPerSec\" integer NOT NULL DEFAULT 50, \"CreditBalanceVnd\" numeric(18,2) NOT NULL DEFAULT 10000000, \"ApiKey\" text NOT NULL DEFAULT '', \"IsActive\" boolean NOT NULL DEFAULT true, \"CreatedAt\" timestamp NOT NULL DEFAULT now())",
-            $"CREATE TABLE IF NOT EXISTS mininotify.\"Templates\" (\"Id\" serial PRIMARY KEY, \"OrgId\" uuid NOT NULL DEFAULT '{def}', \"Code\" text NOT NULL DEFAULT '', \"Name\" text NOT NULL DEFAULT '', \"Channel\" integer NOT NULL DEFAULT 0, \"Category\" text NOT NULL DEFAULT 'Transactional', \"Subject\" text NOT NULL DEFAULT '', \"Body\" text NOT NULL DEFAULT '', \"Version\" integer NOT NULL DEFAULT 1, \"ApprovalStatus\" text NOT NULL DEFAULT 'Active', \"ExternalTemplateId\" text NULL, \"SampleDataJson\" text NOT NULL DEFAULT '{{}}', \"Active\" boolean NOT NULL DEFAULT true, \"CreatedAt\" timestamp NOT NULL DEFAULT now(), \"UpdatedAt\" timestamp NOT NULL DEFAULT now())",
+            "CREATE TABLE IF NOT EXISTS mininotify.\"Templates\" (\"Id\" serial PRIMARY KEY, \"OrgId\" uuid NOT NULL DEFAULT '" + def + "', \"Code\" text NOT NULL DEFAULT '', \"Name\" text NOT NULL DEFAULT '', \"Channel\" integer NOT NULL DEFAULT 0, \"Category\" text NOT NULL DEFAULT 'Transactional', \"Subject\" text NOT NULL DEFAULT '', \"Body\" text NOT NULL DEFAULT '', \"Version\" integer NOT NULL DEFAULT 1, \"ApprovalStatus\" text NOT NULL DEFAULT 'Active', \"ExternalTemplateId\" text NULL, \"SampleDataJson\" text NOT NULL DEFAULT '{}', \"Active\" boolean NOT NULL DEFAULT true, \"CreatedAt\" timestamp NOT NULL DEFAULT now(), \"UpdatedAt\" timestamp NOT NULL DEFAULT now())",
             $"CREATE TABLE IF NOT EXISTS mininotify.\"Notifications\" (\"Id\" serial PRIMARY KEY, \"OrgId\" uuid NOT NULL DEFAULT '{def}', \"TemplateId\" integer NULL, \"TemplateName\" text NULL, \"TemplateVersion\" integer NOT NULL DEFAULT 1, \"EventType\" text NULL, \"Priority\" text NOT NULL DEFAULT 'Normal', \"Channel\" integer NOT NULL DEFAULT 0, \"ToAddress\" text NOT NULL DEFAULT '', \"Subject\" text NOT NULL DEFAULT '', \"Body\" text NOT NULL DEFAULT '', \"Status\" integer NOT NULL DEFAULT 0, \"Provider\" text NULL, \"ResultCode\" text NULL, \"Error\" text NULL, \"RetryCount\" integer NOT NULL DEFAULT 0, \"MaxRetries\" integer NOT NULL DEFAULT 3, \"RetryLogsJson\" text NOT NULL DEFAULT '[]', \"IsDeadLetter\" boolean NOT NULL DEFAULT false, \"DlqReason\" text NULL, \"DlqResolved\" boolean NOT NULL DEFAULT false, \"DlqResolvedAt\" timestamp NULL, \"SegmentsCount\" integer NOT NULL DEFAULT 1, \"UnitCostVnd\" numeric(18,2) NOT NULL DEFAULT 0, \"FallbackUsed\" boolean NOT NULL DEFAULT false, \"FallbackFromChannel\" integer NULL, \"ParentNotificationId\" integer NULL, \"SentAt\" timestamp NULL, \"DeliveredAt\" timestamp NULL, \"CreatedAt\" timestamp NOT NULL DEFAULT now())",
             "ALTER TABLE mininotify.\"Orgs\" ADD COLUMN IF NOT EXISTS \"Code\" text NOT NULL DEFAULT ''",
             "ALTER TABLE mininotify.\"Orgs\" ADD COLUMN IF NOT EXISTS \"TaxCode\" text NULL",
@@ -523,10 +523,28 @@ public static class Seeder
             "CREATE UNIQUE INDEX IF NOT EXISTS \"IX_RoutingRules_OrgId_Code\" ON mininotify.\"RoutingRules\" (\"OrgId\", \"Code\")"
         };
         foreach (var t in tables) sql.Add($"ALTER TABLE mininotify.\"{t}\" ADD COLUMN IF NOT EXISTS \"OrgId\" uuid NOT NULL DEFAULT '{def}'");
-        foreach (var s in sql)
+        var conn = db.Database.GetDbConnection();
+        var wasOpen = conn.State == System.Data.ConnectionState.Open;
+        if (!wasOpen) await conn.OpenAsync();
+        try
         {
-            try { await db.Database.ExecuteSqlRawAsync(s); }
-            catch (Exception ex) { Serilog.Log.Debug("MigratePostgresAsync skipped statement: {Msg}", ex.Message); }
+            foreach (var s in sql)
+            {
+                try
+                {
+                    await using var cmd = conn.CreateCommand();
+                    cmd.CommandText = s;
+                    await cmd.ExecuteNonQueryAsync();
+                }
+                catch (Exception ex)
+                {
+                    Serilog.Log.Warning("MigratePostgresAsync skipped statement ({Msg}): {Sql}", ex.Message, s);
+                }
+            }
+        }
+        finally
+        {
+            if (!wasOpen) await conn.CloseAsync();
         }
     }
 }
