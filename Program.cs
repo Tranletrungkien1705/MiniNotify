@@ -77,7 +77,7 @@ FleetObs.ReportLicense(Environment.GetEnvironmentVariable("SSO_AUTHORITY") ?? "h
 app.Use(async (ctx, next) =>
 {
     if (ctx.Request.Path.StartsWithSegments("/api"))
-        await seedState.WaitReadyAsync(ctx.RequestAborted);
+        await seedState.EnsureReadyAsync(app.Services, ctx.RequestAborted);
     await next();
 });
 
@@ -97,7 +97,7 @@ app.Use(async (ctx, next) =>
 
 app.UseDefaultFiles();
 app.UseStaticFiles();
-app.MapGet("/healthz", () => Results.Ok(new { status = "ok", seeded = seedState.IsReady }));
+app.MapGet("/healthz", () => Results.Ok(new { status = "ok", seeded = seedState.IsReady, lastError = seedState.LastErrorType }));
 app.MapGet("/api/summary", async (INotifyService svc) =>
 {
     var d = await svc.DashboardAsync();
@@ -195,15 +195,34 @@ record ImportNotifDto(string? To, int Channel, string? Subject, string? Body, st
 
 sealed class StartupSeedState
 {
-    private readonly TaskCompletionSource _tcs = new(TaskCreationOptions.RunContinuationsAsynchronously);
-    public bool IsReady { get; private set; }
-    public void MarkReady() { IsReady = true; _tcs.TrySetResult(); }
-    public void MarkFailed(Exception ex) { _tcs.TrySetException(ex); }
-    public async Task WaitReadyAsync(CancellationToken ct)
+    private readonly SemaphoreSlim _gate = new(1, 1);
+    private volatile bool _isReady;
+    public bool IsReady => _isReady;
+    public string? LastErrorType { get; private set; }
+
+    public void MarkReady() { _isReady = true; LastErrorType = null; }
+    public void MarkFailed(Exception ex) { LastErrorType = $"{ex.GetType().Name}: {ex.Message[..Math.Min(120, ex.Message.Length)]}"; }
+
+    public async Task EnsureReadyAsync(IServiceProvider rootServices, CancellationToken ct)
     {
-        if (IsReady) return;
-        using var cts = CancellationTokenSource.CreateLinkedTokenSource(ct);
-        cts.CancelAfter(TimeSpan.FromSeconds(20));
-        await _tcs.Task.WaitAsync(cts.Token);
+        if (_isReady) return;
+        await _gate.WaitAsync(ct);
+        try
+        {
+            if (_isReady) return;
+            using var scope = rootServices.CreateScope();
+            await Seeder.SeedAsync(scope.ServiceProvider.GetRequiredService<AppDbContext>());
+            MarkReady();
+        }
+        catch (Exception ex)
+        {
+            MarkFailed(ex);
+            Log.Error(ex, "MiniNotify on-demand DB seed failed.");
+            throw;
+        }
+        finally
+        {
+            _gate.Release();
+        }
     }
 }
