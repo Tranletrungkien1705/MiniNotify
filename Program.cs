@@ -36,7 +36,42 @@ builder.Services.AddScoped<INotifyExportService, NotifyExportService>();
 builder.Services.AddMiniNotifyVinaPlatform(conn);
 builder.Services.AddHttpClient();
 var ssoAuthority = Environment.GetEnvironmentVariable("SSO_AUTHORITY") ?? "https://minisso.onrender.com";
-var ssoClientSecret = Environment.GetEnvironmentVariable("SSO_CLIENT_SECRET") ?? "service-secret-demo";
+var ssoClientSecret = Environment.GetEnvironmentVariable("SSO_CLIENT_SECRET") ?? "";
+
+static HttpContext? ResolveHttpContext(object? resource) => resource switch
+{
+    HttpContext h => h,
+    Microsoft.AspNetCore.Mvc.Filters.AuthorizationFilterContext f => f.HttpContext,
+    _ => null
+};
+
+static bool IsAnonymousPath(PathString p)
+{
+    if (!p.StartsWithSegments("/api")) return true; // static files + SPA fallback
+    return p.StartsWithSegments("/api/auth")
+        || p.StartsWithSegments("/api/v1/auth")
+        || p.StartsWithSegments("/api/v1/consent")
+        || p.StartsWithSegments("/api/v1/copilot");
+}
+
+var accessPolicy = new Microsoft.AspNetCore.Authorization.AuthorizationPolicyBuilder()
+    .RequireAssertion(c =>
+    {
+        var http = ResolveHttpContext(c.Resource);
+        if (http != null && IsAnonymousPath(http.Request.Path)) return true;
+        if (c.User.Identity?.IsAuthenticated == true) return true;
+        return http != null && http.Items.ContainsKey("MiniNotify.ApiKeyOrgId");
+    })
+    .Build();
+
+builder.Services.AddCors(o => o.AddDefaultPolicy(p => p
+    .SetIsOriginAllowed(origin =>
+    {
+        if (!Uri.TryCreate(origin, UriKind.Absolute, out var u)) return false;
+        if (u.Host == "localhost" || u.Host == "127.0.0.1") return true;
+        return u.Scheme == "https" && u.Host.EndsWith(".onrender.com", StringComparison.OrdinalIgnoreCase);
+    })
+    .AllowAnyHeader().AllowAnyMethod().AllowCredentials()));
 builder.Services.AddAuthentication(JwtBearerDefaults.AuthenticationScheme).AddJwtBearer(o =>
 {
     o.Authority = ssoAuthority;
@@ -60,7 +95,7 @@ builder.Services.AddAuthentication(JwtBearerDefaults.AuthenticationScheme).AddJw
         }
     };
 });
-builder.Services.AddAuthorization();
+builder.Services.AddAuthorization(o => o.FallbackPolicy = accessPolicy);
 builder.Services.AddSingleton<StartupSeedState>();
 builder.Services.Configure<ForwardedHeadersOptions>(o =>
 {
@@ -69,7 +104,7 @@ builder.Services.Configure<ForwardedHeadersOptions>(o =>
     o.KnownProxies.Clear();
 });
 builder.Services.AddFleetObs();
-builder.Services.AddControllers();
+builder.Services.AddControllers(o => o.Filters.Add(new Microsoft.AspNetCore.Mvc.Authorization.AuthorizeFilter(accessPolicy)));
 
 var app = builder.Build();
 app.UseForwardedHeaders();
@@ -110,7 +145,28 @@ else
 
 app.UseFleetObs();
 FleetObs.ReportLicense(ssoAuthority, "mininotify");
+app.UseCors();
 app.UseAuthentication();
+
+// Resolve tenant from X-Api-Key (must run before authorization so a valid key satisfies the policy).
+app.Use(async (ctx, next) =>
+{
+    var key = ctx.Request.Headers["X-Api-Key"].FirstOrDefault();
+    if (string.IsNullOrWhiteSpace(key)) ctx.Request.Cookies.TryGetValue(TenantContext.CookieName, out key);
+    if (!string.IsNullOrWhiteSpace(key) && ctx.Request.Path.StartsWithSegments("/api"))
+    {
+        using var lookup = app.Services.CreateScope();
+        var ldb = lookup.ServiceProvider.GetRequiredService<AppDbContext>();
+        var org = await ldb.Orgs.FirstOrDefaultAsync(o => o.ApiKey == key && o.IsActive);
+        if (org != null)
+        {
+            ctx.RequestServices.GetRequiredService<ITenantContext>().OrgId = org.Id;
+            ctx.Items["MiniNotify.ApiKeyOrgId"] = org.Id;
+        }
+    }
+    await next();
+});
+
 app.UseAuthorization();
 
 app.Use(async (ctx, next) =>
@@ -136,23 +192,10 @@ app.MapVinaSsoAuthEndpoints(o =>
     o.LegacyPasswordClientSecret = ssoClientSecret;
 });
 
-app.Use(async (ctx, next) =>
-{
-    var key = ctx.Request.Headers["X-Api-Key"].FirstOrDefault();
-    if (string.IsNullOrWhiteSpace(key)) ctx.Request.Cookies.TryGetValue(TenantContext.CookieName, out key);
-    if (!string.IsNullOrWhiteSpace(key))
-    {
-        using var lookup = app.Services.CreateScope();
-        var ldb = lookup.ServiceProvider.GetRequiredService<AppDbContext>();
-        var org = await ldb.Orgs.FirstOrDefaultAsync(o => o.ApiKey == key && o.IsActive);
-        if (org != null) ctx.RequestServices.GetRequiredService<ITenantContext>().OrgId = org.Id;
-    }
-    await next();
-});
-
 app.UseDefaultFiles();
 app.UseStaticFiles();
-app.MapGet("/healthz", () => Results.Ok(new { status = "ok", seeded = seedState.IsReady, lastError = seedState.LastErrorType }));
+app.MapGet("/healthz", () => Results.Ok(new { status = "ok", seeded = seedState.IsReady, lastError = seedState.LastErrorType })).AllowAnonymous();
+app.MapGet("/health", () => Results.Ok(new { status = "ok" })).AllowAnonymous();
 app.MapGet("/api/summary", async (INotifyService svc) =>
 {
     var d = await svc.DashboardAsync();
@@ -261,7 +304,7 @@ app.MapPost("/api/v1/auth/workspace-session", (
 app.MapControllers();
 app.MapVinaConsentEndpoints();
 app.MapVinaCopilotEndpoints("/api/v1/copilot", NotifyActorAuth.ResolveActor);
-app.MapFallbackToFile("index.html");
+app.MapFallbackToFile("index.html").AllowAnonymous();
 app.Run();
 
 record SendDto(string? TemplateCode, string? Channel, string? To, string? Subject, string? Body, Dictionary<string, string>? Data);
