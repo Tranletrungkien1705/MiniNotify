@@ -2,6 +2,7 @@ import React, { useEffect, useState } from 'react'
 import { useNavigate, useSearchParams } from 'react-router-dom'
 import { api, fmtDateTime } from '../api'
 import { Badge, Field, Flash, Icon, Pager } from '../components/Ui'
+import { useVinaPageExport } from '../vinacore-ui/index.js'
 
 export function ProvidersPage() {
   const nav = useNavigate()
@@ -33,6 +34,55 @@ export function ProvidersPage() {
   const closedCnt = rows.filter(r => r.circuitState === 'Closed').length
   const openCnt = rows.filter(r => r.circuitState === 'Open').length
   const avgLat = rows.length ? Math.round(rows.reduce((s, r) => s + r.avgLatencyMs, 0) / rows.length) : 0
+
+  useVinaPageExport({
+    title: tab === 'orgs' ? 'Tổ chức & API Keys Multi-Tenant' : 'Giám sát SLA Nhà cung cấp & Circuit Breaker',
+    onExportExcel: () => tab === 'orgs'
+      ? api.exportTableXlsx({
+          title: 'Danh sách Tổ chức Multi-Tenant',
+          sheetName: 'ToChucMultiTenant',
+          fileName: 'MiniNotify-ToChuc-MultiTenant.xlsx',
+          columns: [
+            { header: 'Mã Org', key: 'code', width: 16 },
+            { header: 'Tên tổ chức', key: 'name', width: 30 },
+            { header: 'Gói cước', key: 'planTier', width: 14 },
+            { header: 'Trạng thái', key: 'activeText', width: 14 }
+          ],
+          rows: orgs.map(o => ({ ...o, activeText: o.isActive ? 'Hoạt động' : 'Tạm khóa' }))
+        })
+      : api.exportTableXlsx({
+          title: 'Báo cáo SLA Nhà cung cấp', sheetName: 'ProviderSLA', fileName: 'MiniNotify-Provider-SLA.xlsx',
+          columns: [
+            { header: 'Nhà cung cấp', key: 'providerCode', width: 16 }, { header: 'Kênh', key: 'channelText', width: 12 },
+            { header: 'Trạng thái Circuit', key: 'circuitState', width: 14 }, { header: 'SLA Target (ms)', key: 'slaTargetMs', width: 15 },
+            { header: 'Latency TB (ms)', key: 'avgLatencyMs', width: 15 }, { header: 'Tỷ lệ đạt %', key: 'successRatePct', width: 14 },
+            { header: 'Lỗi gần nhất', key: 'lastErrorReason', width: 32 }
+          ],
+          rows
+        }),
+    onExportPdf: () => tab === 'orgs'
+      ? api.exportTablePdf({
+          title: 'DANH SÁCH TỔ CHỨC & API KEYS MULTI-TENANT',
+          subtitle: `Tổng ${orgs.length} tổ chức`,
+          fileName: 'MiniNotify-ToChuc-MultiTenant.pdf',
+          columns: [
+            { header: 'Mã Org', key: 'code', width: 16 },
+            { header: 'Tên tổ chức', key: 'name', width: 32 },
+            { header: 'Gói', key: 'planTier', width: 14 },
+            { header: 'Trạng thái', key: 'activeText', width: 14 }
+          ],
+          rows: orgs.map(o => ({ ...o, activeText: o.isActive ? 'Hoạt động' : 'Tạm khóa' }))
+        })
+      : api.exportTablePdf({
+          title: 'BÁO CÁO SLA NHÀ CUNG CẤP & CIRCUIT BREAKER', subtitle: `${rows.length} cổng kết nối`, fileName: 'MiniNotify-Provider-SLA.pdf',
+          columns: [
+            { header: 'Nhà CC', key: 'providerCode', width: 14 }, { header: 'Kênh', key: 'channelText', width: 10 },
+            { header: 'Circuit', key: 'circuitState', width: 12 }, { header: 'Latency (ms)', key: 'avgLatencyMs', width: 12 },
+            { header: 'Đạt %', key: 'successRatePct', width: 12 }
+          ],
+          rows
+        })
+  }, [tab, rows, orgs])
 
   return (
     <>
@@ -68,29 +118,8 @@ export function ProvidersPage() {
       <div className="card">
         <div className="card-header">
           <div>
-            <h1 className="card-title">Giám sát SLA Nhà cung cấp & Cầu dao Circuit Breaker (ZaloOA / SMSBrand / SMTP / FCM / Webhook)</h1>
+            <h1 className="card-title">Giám sát SLA Nhà cung cấp &amp; Cầu dao Circuit Breaker (ZaloOA / SMSBrand / SMTP / FCM / Webhook)</h1>
             <div className="muted">Ngắt mạch chủ động nhà cung cấp gặp sự cố để Smart Routing bỏ qua ngay và định tuyến sang kênh dự phòng trong 0ms</div>
-          </div>
-          <div className="row" style={{ gap: 8 }}>
-            <button type="button" className="btn ghost sm" onClick={() => api.exportTableXlsx({
-              title: 'Bao cao SLA Nha cung cap', sheetName: 'ProviderSLA', fileName: 'MiniNotify-Provider-SLA.xlsx',
-              columns: [
-                { header: 'Nhà cung cấp', key: 'providerCode', width: 16 }, { header: 'Kênh', key: 'channelText', width: 12 },
-                { header: 'Trạng thái Circuit', key: 'circuitState', width: 14 }, { header: 'SLA Target (ms)', key: 'slaTargetMs', width: 15 },
-                { header: 'Latency TB (ms)', key: 'avgLatencyMs', width: 15 }, { header: 'Tỷ lệ đạt %', key: 'successRatePct', width: 14 },
-                { header: 'Lỗi gần nhất', key: 'lastErrorReason', width: 32 }
-              ],
-              rows
-            }).catch(e => setMsg({ ok: false, text: e.message }))}><Icon name="excel" size={14} /> Xuất Excel (.xlsx)</button>
-            <button type="button" className="btn ghost sm" onClick={() => api.exportTablePdf({
-              title: 'BÁO CÁO SLA NHÀ CUNG CẤP & CIRCUIT BREAKER', subtitle: `${rows.length} cổng kết nối`, fileName: 'MiniNotify-Provider-SLA.pdf',
-              columns: [
-                { header: 'Nhà CC', key: 'providerCode', width: 14 }, { header: 'Kênh', key: 'channelText', width: 10 },
-                { header: 'Circuit', key: 'circuitState', width: 12 }, { header: 'Latency (ms)', key: 'avgLatencyMs', width: 12 },
-                { header: 'Đạt %', key: 'successRatePct', width: 12 }
-              ],
-              rows
-            }).catch(e => setMsg({ ok: false, text: e.message }))}><Icon name="pdf" size={14} /> In / Tải PDF</button>
           </div>
         </div>
 
@@ -212,35 +241,37 @@ export function WebhooksPage() {
 
   const rows = paged.items || []
 
+  useVinaPageExport({
+    title: 'Webhook HMAC-SHA256 & Replay Studio',
+    onExportExcel: () => api.exportTableXlsx({
+      title: 'Nhật ký Webhook HMAC-SHA256', sheetName: 'WebhookLogs', fileName: 'MiniNotify-Webhooks.xlsx',
+      columns: [
+        { header: 'ID', key: 'id', width: 8 }, { header: 'Sự kiện', key: 'eventType', width: 20 },
+        { header: 'Target URL', key: 'targetUrl', width: 34 }, { header: 'HMAC Verified', key: 'verified', width: 12 },
+        { header: 'HTTP', key: 'httpStatus', width: 10 }, { header: 'Lần thử', key: 'attemptCount', width: 10 },
+        { header: 'Signature Hex', key: 'signatureHex', width: 36 }
+      ],
+      rows
+    }),
+    onExportPdf: () => api.exportTablePdf({
+      title: 'NHẬT KÝ KÝ SỐ & REPLAY WEBHOOK', subtitle: `Tổng ${paged.totalCount} sự kiện`, fileName: 'MiniNotify-Webhooks.pdf',
+      columns: [
+        { header: 'ID', key: 'id', width: 8 }, { header: 'Sự kiện', key: 'eventType', width: 18 },
+        { header: 'Target URL', key: 'targetUrl', width: 30 }, { header: 'HTTP', key: 'httpStatus', width: 10 },
+        { header: 'Verified', key: 'verified', width: 10 }
+      ],
+      rows
+    })
+  }, [rows, paged.totalCount])
+
   return (
     <>
       <Flash msg={msg} />
       <div className="card">
         <div className="card-header">
           <div>
-            <h1 className="card-title">Webhook Signature Verification (HMAC-SHA256) & Replay Studio</h1>
-            <div className="muted">Kiểm chứng chữ ký số HMAC-SHA256 chống giả mạo payload, kiểm tra SSRF & Replay lại sự kiện webhook thất bại</div>
-          </div>
-          <div className="row" style={{ gap: 8 }}>
-            <button type="button" className="btn ghost sm" onClick={() => api.exportTableXlsx({
-              title: 'Nhat ky Webhook HMAC-SHA256', sheetName: 'WebhookLogs', fileName: 'MiniNotify-Webhooks.xlsx',
-              columns: [
-                { header: 'ID', key: 'id', width: 8 }, { header: 'Sự kiện', key: 'eventType', width: 20 },
-                { header: 'Target URL', key: 'targetUrl', width: 34 }, { header: 'HMAC Verified', key: 'verified', width: 12 },
-                { header: 'HTTP', key: 'httpStatus', width: 10 }, { header: 'Lần thử', key: 'attemptCount', width: 10 },
-                { header: 'Signature Hex', key: 'signatureHex', width: 36 }
-              ],
-              rows
-            }).catch(e => setMsg({ ok: false, text: e.message }))}><Icon name="excel" size={14} /> Xuất Excel (.xlsx)</button>
-            <button type="button" className="btn ghost sm" onClick={() => api.exportTablePdf({
-              title: 'NHẬT KÝ KÝ SỐ & REPLAY WEBHOOK', subtitle: `Tổng ${paged.totalCount} sự kiện`, fileName: 'MiniNotify-Webhooks.pdf',
-              columns: [
-                { header: 'ID', key: 'id', width: 8 }, { header: 'Sự kiện', key: 'eventType', width: 18 },
-                { header: 'Target URL', key: 'targetUrl', width: 30 }, { header: 'HTTP', key: 'httpStatus', width: 10 },
-                { header: 'Verified', key: 'verified', width: 10 }
-              ],
-              rows
-            }).catch(e => setMsg({ ok: false, text: e.message }))}><Icon name="pdf" size={14} /> In / Tải PDF</button>
+            <h1 className="card-title">Webhook Signature Verification (HMAC-SHA256) &amp; Replay Studio</h1>
+            <div className="muted">Kiểm chứng chữ ký số HMAC-SHA256 chống giả mạo payload, kiểm tra SSRF &amp; Replay lại sự kiện webhook thất bại</div>
           </div>
         </div>
 

@@ -2,6 +2,7 @@ import React, { useEffect, useMemo, useState } from 'react'
 import { useNavigate, useSearchParams } from 'react-router-dom'
 import { api, CHANNELS, fmtDateTime, fmtVnd } from '../api'
 import { Badge, Drawer, Field, Flash, Icon, Modal, Pager } from '../components/Ui'
+import { useVinaPageExport } from '../vinacore-ui/index.js'
 
 const CARRIER_RATES = [
   { carrier: 'Zalo Cloud (ZNS)', channel: 'Zalo ZNS', tier: 'OTP / Xác thực COD', unitVnd: 220, sla: '< 1.2s · SLA 99.9%', note: 'Tiết kiệm ~70% so với SMS OTP Brandname' },
@@ -62,6 +63,75 @@ export function Templates() {
   const hybridCost = znsCount * 220 + smsFallbackCount * 750
   const allSmsCost = Number(simVolume || 0) * 780
   const monthlySaving = Math.max(0, allSmsCost - hybridCost)
+
+  useVinaPageExport({
+    title: pageTab === 'pricing' ? 'Bảng giá Nhà mạng & Dự toán Cước ZNS/SMS' : 'Danh sách Mẫu thông báo đa kênh',
+    onExportExcel: () => {
+      if (pageTab === 'pricing') {
+        return api.exportTableXlsx({
+          title: 'Bảng giá Nhà mạng & Dự toán Cước ZNS/SMS',
+          sheetName: 'BangGiaCuoc',
+          fileName: 'bang-gia-cuoc-zns-sms.xlsx',
+          columns: [
+            { header: 'Nhà cung cấp / Cổng', key: 'carrier', width: 24 },
+            { header: 'Kênh', key: 'channel', width: 14 },
+            { header: 'Phân hạng', key: 'tier', width: 28 },
+            { header: 'Đơn giá (VNĐ)', key: 'unitVnd', width: 15 },
+            { header: 'SLA & Cam kết', key: 'sla', width: 28 },
+            { header: 'Ghi chú tối ưu', key: 'note', width: 42 }
+          ],
+          rows: CARRIER_RATES
+        })
+      }
+      return api.exportTableXlsx({
+        title: 'Danh sách Mẫu thông báo',
+        sheetName: 'MauThongBao',
+        fileName: 'mau-thong-bao.xlsx',
+        columns: [
+          { header: 'Mã mẫu', key: 'code', width: 20 },
+          { header: 'Tên mẫu', key: 'name', width: 30 },
+          { header: 'Kênh', key: 'channelText', width: 12 },
+          { header: 'Phân loại', key: 'category', width: 14 },
+          { header: 'Version', key: 'version', width: 10 },
+          { header: 'Tiêu đề', key: 'subject', width: 30 },
+          { header: 'Nội dung', key: 'body', width: 45 },
+          { header: 'Kích hoạt', key: 'active', width: 12 }
+        ],
+        rows: paged.items || []
+      })
+    },
+    onExportPdf: () => {
+      if (pageTab === 'pricing') {
+        return api.exportTablePdf({
+          title: 'BẢNG GIÁ NHÀ MẠNG & DỰ TOÁN CƯỚC ZNS / SMS',
+          subtitle: `Dự kiến ${Number(simVolume || 0).toLocaleString('vi-VN')} tin (${simZnsShare}% ZNS) · Tiết kiệm ${fmtVnd(monthlySaving)}/tháng`,
+          fileName: 'bang-gia-cuoc-zns-sms.pdf',
+          columns: [
+            { header: 'Nhà cung cấp', key: 'carrier', width: 20 },
+            { header: 'Kênh', key: 'channel', width: 12 },
+            { header: 'Phân hạng', key: 'tier', width: 24 },
+            { header: 'Đơn giá (đ)', key: 'unitVnd', width: 12 },
+            { header: 'SLA', key: 'sla', width: 24 }
+          ],
+          rows: CARRIER_RATES
+        })
+      }
+      return api.exportTablePdf({
+        title: 'DANH SÁCH MẪU THÔNG BÁO ĐA KÊNH',
+        subtitle: `Tổng ${paged.totalCount} mẫu cấu hình`,
+        fileName: 'mau-thong-bao.pdf',
+        columns: [
+          { header: 'Mã mẫu', key: 'code', width: 16 },
+          { header: 'Tên mẫu', key: 'name', width: 24 },
+          { header: 'Kênh', key: 'channelText', width: 10 },
+          { header: 'Phân loại', key: 'category', width: 12 },
+          { header: 'Tiêu đề', key: 'subject', width: 22 },
+          { header: 'Kích hoạt', key: 'active', width: 10 }
+        ],
+        rows: paged.items || []
+      })
+    }
+  }, [pageTab, paged.items, paged.totalCount, simVolume, simZnsShare, monthlySaving])
 
   return (
     <>
@@ -130,36 +200,6 @@ export function Templates() {
         <div className="card-header">
           <h1 className="card-title">Mẫu thông báo, Phiên bản & Live Variable Tester</h1>
           <div className="row" style={{ gap: 8 }}>
-            <button type="button" className="btn ghost sm" onClick={() => api.exportTableXlsx({
-              title: 'Danh sách Mẫu thông báo',
-              sheetName: 'MauThongBao',
-              fileName: 'mau-thong-bao.xlsx',
-              columns: [
-                { header: 'Mã mẫu', key: 'code', width: 20 },
-                { header: 'Tên mẫu', key: 'name', width: 30 },
-                { header: 'Kênh', key: 'channelText', width: 12 },
-                { header: 'Phân loại', key: 'category', width: 14 },
-                { header: 'Version', key: 'version', width: 10 },
-                { header: 'Tiêu đề', key: 'subject', width: 30 },
-                { header: 'Nội dung', key: 'body', width: 45 },
-                { header: 'Kích hoạt', key: 'active', width: 12 }
-              ],
-              rows: paged.items || []
-            }).catch(e => alert(e.message))}><Icon name="excel" size={14} /> Xuất Excel (.xlsx)</button>
-            <button type="button" className="btn ghost sm" onClick={() => api.exportTablePdf({
-              title: 'DANH SÁCH MẪU THÔNG BÁO ĐA KÊNH',
-              subtitle: `Tổng ${paged.totalCount} mẫu cấu hình`,
-              fileName: 'mau-thong-bao.pdf',
-              columns: [
-                { header: 'Mã mẫu', key: 'code', width: 16 },
-                { header: 'Tên mẫu', key: 'name', width: 24 },
-                { header: 'Kênh', key: 'channelText', width: 10 },
-                { header: 'Phân loại', key: 'category', width: 12 },
-                { header: 'Tiêu đề', key: 'subject', width: 22 },
-                { header: 'Kích hoạt', key: 'active', width: 10 }
-              ],
-              rows: paged.items || []
-            }).catch(e => alert(e.message))}><Icon name="pdf" size={14} /> In / Tải PDF</button>
             <button type="button" className="btn sm" onClick={() => setEdit({ id: 0, code: '', name: '', channel: 2, category: 'Transactional', subject: '', body: '', externalTemplateId: '', sampleDataJson: '{}', active: true })}>
               <Icon name="plus" size={14} /> Thêm mẫu mới
             </button>
@@ -441,6 +481,38 @@ export function RoutingRules() {
   }
   useEffect(() => { load() }, [q, page, pageSize])
 
+  useVinaPageExport({
+    title: 'Luật Định tuyến Đa kênh & Auto-Fallback',
+    onExportExcel: () => api.exportTableXlsx({
+      title: 'Danh sách Luật định tuyến Fallback',
+      sheetName: 'RoutingRules',
+      fileName: 'routing-rules.xlsx',
+      columns: [
+        { header: 'Mã luật', key: 'code', width: 18 },
+        { header: 'Tên luật', key: 'name', width: 28 },
+        { header: 'Sự kiện', key: 'eventType', width: 16 },
+        { header: 'Kênh chính', key: 'primaryChannelText', width: 12 },
+        { header: 'Chuỗi Fallback', key: 'fallbackChain', width: 26 },
+        { header: 'Max Retry', key: 'maxRetries', width: 10 },
+        { header: 'Cước chính', key: 'costPerPrimaryVnd', width: 14 }
+      ],
+      rows: paged.items || []
+    }),
+    onExportPdf: () => api.exportTablePdf({
+      title: 'LUẬT ĐỊNH TUYẾN ĐA KÊNH & AUTO-FALLBACK',
+      subtitle: `Tổng ${paged.totalCount} luật đang cấu hình`,
+      fileName: 'routing-rules.pdf',
+      columns: [
+        { header: 'Mã luật', key: 'code', width: 15 },
+        { header: 'Tên luật', key: 'name', width: 24 },
+        { header: 'Sự kiện', key: 'eventType', width: 14 },
+        { header: 'Chuỗi Fallback', key: 'fallbackChain', width: 24 },
+        { header: 'MaxRetry', key: 'maxRetries', width: 10 }
+      ],
+      rows: paged.items || []
+    })
+  }, [paged.items, paged.totalCount])
+
   const save = async () => {
     try {
       const r = await api.saveRoutingRule({
@@ -477,34 +549,6 @@ export function RoutingRules() {
             <div className="muted">Tự động điều hướng kênh dự phòng khi kênh chính lỗi (-124 Zalo, Timeout, 410 Push)</div>
           </div>
           <div className="row" style={{ gap: 8 }}>
-            <button type="button" className="btn ghost sm" onClick={() => api.exportTableXlsx({
-              title: 'Danh sách Luật định tuyến Fallback',
-              sheetName: 'RoutingRules',
-              fileName: 'routing-rules.xlsx',
-              columns: [
-                { header: 'Mã luật', key: 'code', width: 18 },
-                { header: 'Tên luật', key: 'name', width: 28 },
-                { header: 'Sự kiện', key: 'eventType', width: 16 },
-                { header: 'Kênh chính', key: 'primaryChannelText', width: 12 },
-                { header: 'Chuỗi Fallback', key: 'fallbackChain', width: 26 },
-                { header: 'Max Retry', key: 'maxRetries', width: 10 },
-                { header: 'Cước chính', key: 'costPerPrimaryVnd', width: 14 }
-              ],
-              rows: paged.items || []
-            }).catch(e => alert(e.message))}><Icon name="excel" size={14} /> Xuất Excel (.xlsx)</button>
-            <button type="button" className="btn ghost sm" onClick={() => api.exportTablePdf({
-              title: 'LUẬT ĐỊNH TUYẾN ĐA KÊNH & AUTO-FALLBACK',
-              subtitle: `Tổng ${paged.totalCount} luật đang cấu hình`,
-              fileName: 'routing-rules.pdf',
-              columns: [
-                { header: 'Mã luật', key: 'code', width: 15 },
-                { header: 'Tên luật', key: 'name', width: 24 },
-                { header: 'Sự kiện', key: 'eventType', width: 14 },
-                { header: 'Chuỗi Fallback', key: 'fallbackChain', width: 24 },
-                { header: 'MaxRetry', key: 'maxRetries', width: 10 }
-              ],
-              rows: paged.items || []
-            }).catch(e => alert(e.message))}><Icon name="pdf" size={14} /> In / Tải PDF</button>
             <button type="button" className="btn sm" onClick={() => setEdit({ id: 0, code: '', name: '', eventType: 'COD_CONFIRM', priority: 1, primaryChannel: 2, fallbackChain: 'Zalo -> SMS -> Email', fallbackTemplateCode: '', maxRetries: 2, costPerPrimaryVnd: 220, costPerFallbackVnd: 750, active: true })}>
               <Icon name="plus" size={14} /> Thêm luật định tuyến
             </button>

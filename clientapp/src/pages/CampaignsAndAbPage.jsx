@@ -2,6 +2,7 @@ import React, { useEffect, useState } from 'react'
 import { useSearchParams } from 'react-router-dom'
 import { api, CHANNELS, fmtDateTime, fmtVnd } from '../api'
 import { Badge, Drawer, Field, Flash, Icon, Modal, Pager } from '../components/Ui'
+import { useVinaPageExport } from '../vinacore-ui/index.js'
 
 export function CampaignsPage() {
   const [tab, setTab] = useState('campaigns')
@@ -53,6 +54,44 @@ export function CampaignsPage() {
   const campRows = campPaged.items || []
   const segRows = segPaged.items || []
 
+  useVinaPageExport({
+    title: tab === 'campaigns' ? 'Chiến dịch Đa kênh & Lịch NĐ 91/2020' : 'Phân khúc Audience & Danh bạ Opt-In / DNC',
+    onExportExcel: () => tab === 'campaigns'
+      ? api.exportTableXlsx({
+          title: 'Danh sách Chiến dịch Đa kênh', sheetName: 'Campaigns', fileName: 'MiniNotify-Campaigns.xlsx',
+          columns: [
+            { header: 'Mã CD', key: 'code', width: 16 }, { header: 'Tên chiến dịch', key: 'name', width: 32 },
+            { header: 'Kênh', key: 'channelText', width: 10 }, { header: 'Mẫu', key: 'templateCode', width: 20 },
+            { header: 'Trạng thái', key: 'status', width: 14 }, { header: 'Mục tiêu', key: 'totalTargetCount', width: 10 },
+            { header: 'Đã gửi', key: 'sentCount', width: 10 }, { header: 'Cước thực (VNĐ)', key: 'actualCostVnd', width: 16 }
+          ],
+          rows: campRows
+        })
+      : api.exportTableXlsx({
+          title: 'Danh sách Phân khúc Audience', sheetName: 'AudienceSegments', fileName: 'MiniNotify-Audiences.xlsx',
+          columns: [
+            { header: 'Mã', key: 'code', width: 16 }, { header: 'Tên phân khúc', key: 'name', width: 32 },
+            { header: 'Mô tả', key: 'description', width: 36 }, { header: 'Số liên hệ', key: 'estimatedContacts', width: 12 }
+          ],
+          rows: segRows
+        }),
+    onExportPdf: () => tab === 'campaigns'
+      ? api.exportTablePdf({
+          title: 'BÁO CÁO CHIẾN DỊCH GỬI TIN ĐA KÊNH', subtitle: `Tổng ${campPaged.totalCount} chiến dịch`, fileName: 'MiniNotify-Campaigns.pdf',
+          columns: [
+            { header: 'Mã CD', key: 'code', width: 14 }, { header: 'Tên chiến dịch', key: 'name', width: 28 },
+            { header: 'Kênh', key: 'channelText', width: 10 }, { header: 'Trạng thái', key: 'status', width: 12 },
+            { header: 'Đã gửi', key: 'sentCount', width: 10 }, { header: 'Cước thực', key: 'actualCostVnd', width: 14 }
+          ],
+          rows: campRows
+        })
+      : api.exportTablePdf({
+          title: 'DANH SÁCH PHÂN KHÚC KHÁCH HÀNG (AUDIENCE)', subtitle: `Tổng ${segPaged.totalCount} phân khúc`, fileName: 'MiniNotify-Audiences.pdf',
+          columns: [{ header: 'Mã', key: 'code', width: 14 }, { header: 'Tên phân khúc', key: 'name', width: 30 }, { header: 'Số liên hệ', key: 'estimatedContacts', width: 12 }],
+          rows: segRows
+        })
+  }, [tab, campRows, segRows, campPaged.totalCount, segPaged.totalCount])
+
   const statusCss = (st) => st === 'Completed' ? 'success' : st === 'Scheduled' ? 'info' : st === 'Running' ? 'primary' : st === 'Paused' ? 'warning' : st === 'Cancelled' ? 'danger' : 'secondary'
 
   return (
@@ -75,25 +114,6 @@ export function CampaignsPage() {
               <div className="muted">Tự động lọc DNC/Opt-In theo Segment, ước tính cước viễn thông & tự dời lịch qua khung giờ cấm NĐ 91/2020</div>
             </div>
             <div className="row" style={{ gap: 8 }}>
-              <button type="button" className="btn ghost sm" onClick={() => api.exportTableXlsx({
-                title: 'Danh sach Chien dich Da kenh', sheetName: 'Campaigns', fileName: 'MiniNotify-Campaigns.xlsx',
-                columns: [
-                  { header: 'Mã CD', key: 'code', width: 16 }, { header: 'Tên chiến dịch', key: 'name', width: 32 },
-                  { header: 'Kênh', key: 'channelText', width: 10 }, { header: 'Mẫu', key: 'templateCode', width: 20 },
-                  { header: 'Trạng thái', key: 'status', width: 14 }, { header: 'Mục tiêu', key: 'totalTargetCount', width: 10 },
-                  { header: 'Đã gửi', key: 'sentCount', width: 10 }, { header: 'Cước thực (VNĐ)', key: 'actualCostVnd', width: 16 }
-                ],
-                rows: campRows
-              }).catch(e => setMsg({ ok: false, text: e.message }))}><Icon name="excel" size={14} /> Xuất Excel (.xlsx)</button>
-              <button type="button" className="btn ghost sm" onClick={() => api.exportTablePdf({
-                title: 'BÁO CÁO CHIẾN DỊCH GỬI TIN ĐA KÊNH', subtitle: `Tổng ${campPaged.totalCount} chiến dịch`, fileName: 'MiniNotify-Campaigns.pdf',
-                columns: [
-                  { header: 'Mã CD', key: 'code', width: 14 }, { header: 'Tên chiến dịch', key: 'name', width: 28 },
-                  { header: 'Kênh', key: 'channelText', width: 10 }, { header: 'Trạng thái', key: 'status', width: 12 },
-                  { header: 'Đã gửi', key: 'sentCount', width: 10 }, { header: 'Cước thực', key: 'actualCostVnd', width: 14 }
-                ],
-                rows: campRows
-              }).catch(e => setMsg({ ok: false, text: e.message }))}><Icon name="pdf" size={14} /> In / Tải PDF</button>
               <button type="button" className="btn sm" onClick={() => setEditCamp({ id: 0, code: '', name: '', segmentId: allSegs[0]?.id || '', templateCode: templates[0]?.code || 'ZNS_COD_CONFIRM', channel: 2, respectQuietHours: true })}>
                 <Icon name="plus" size={14} /> Tạo chiến dịch
               </button>
@@ -162,19 +182,6 @@ export function CampaignsPage() {
               <div className="muted">Nhấp vào một phân khúc để quản lý liên hệ, quyền nhận Zalo/SMS/Email và danh sách chặn DNC</div>
             </div>
             <div className="row" style={{ gap: 8 }}>
-              <button type="button" className="btn ghost sm" onClick={() => api.exportTableXlsx({
-                title: 'Danh sach Phan khuc Audience', sheetName: 'AudienceSegments', fileName: 'MiniNotify-Audiences.xlsx',
-                columns: [
-                  { header: 'Mã', key: 'code', width: 16 }, { header: 'Tên phân khúc', key: 'name', width: 32 },
-                  { header: 'Mô tả', key: 'description', width: 36 }, { header: 'Số liên hệ', key: 'estimatedContacts', width: 12 }
-                ],
-                rows: segRows
-              }).catch(e => setMsg({ ok: false, text: e.message }))}><Icon name="excel" size={14} /> Xuất Excel (.xlsx)</button>
-              <button type="button" className="btn ghost sm" onClick={() => api.exportTablePdf({
-                title: 'DANH SÁCH PHÂN KHÚC KHÁCH HÀNG (AUDIENCE)', subtitle: `Tổng ${segPaged.totalCount} phân khúc`, fileName: 'MiniNotify-Audiences.pdf',
-                columns: [{ header: 'Mã', key: 'code', width: 14 }, { header: 'Tên phân khúc', key: 'name', width: 30 }, { header: 'Số liên hệ', key: 'estimatedContacts', width: 12 }],
-                rows: segRows
-              }).catch(e => setMsg({ ok: false, text: e.message }))}><Icon name="pdf" size={14} /> In / Tải PDF</button>
               <button type="button" className="btn sm" onClick={() => setEditSeg({ id: 0, code: '', name: '', description: '', filterRuleJson: '{"optInZalo":true}' })}>
                 <Icon name="plus" size={14} /> Tạo phân khúc
               </button>
@@ -359,6 +366,96 @@ export function AbTestsPage() {
 
   const activeTpl = templates.find(t => String(t.id) === String(selectedTplId))
 
+  useVinaPageExport({
+    title: tab === 'approval' ? 'Kiểm duyệt Mẫu 4 mắt (4-Eyes Approval)' : 'Thử nghiệm A/B Test Mẫu tin & CTR Uplift',
+    onExportExcel: () => {
+      if (tab === 'approval') {
+        const exportRows = tplVersions.length > 0
+          ? tplVersions.map(v => ({
+              code: activeTpl?.code || '',
+              version: `v${v.versionNumber}`,
+              subject: v.subject || '—',
+              body: v.body || '',
+              changeNote: v.changeNote || '—',
+              status: v.isPublished ? 'Đã Publish' : 'Chờ duyệt 4 mắt'
+            }))
+          : (activeTpl ? [{
+              code: activeTpl.code,
+              version: `v${activeTpl.version || 1}`,
+              subject: activeTpl.subject || '—',
+              body: activeTpl.body || '',
+              changeNote: 'Phiên bản đang kích hoạt',
+              status: 'Đang chạy Live'
+            }] : [])
+        return api.exportTableXlsx({
+          title: 'Kiểm duyệt Mẫu tin 4 mắt',
+          sheetName: 'DuyetMau4Mat',
+          fileName: 'MiniNotify-Duyet-Mau-4-Mat.xlsx',
+          columns: [
+            { header: 'Mã mẫu', key: 'code', width: 20 },
+            { header: 'Phiên bản', key: 'version', width: 12 },
+            { header: 'Tiêu đề', key: 'subject', width: 28 },
+            { header: 'Nội dung mẫu', key: 'body', width: 42 },
+            { header: 'Ghi chú', key: 'changeNote', width: 24 },
+            { header: 'Trạng thái', key: 'status', width: 18 }
+          ],
+          rows: exportRows
+        })
+      }
+      return api.exportTableXlsx({
+        title: 'Kết quả A/B Testing Mẫu Thông báo', sheetName: 'ABTests', fileName: 'MiniNotify-AB-Tests.xlsx',
+        columns: [
+          { header: 'Mã Test', key: 'code', width: 16 }, { header: 'Tên thử nghiệm', key: 'name', width: 32 },
+          { header: 'Mẫu A', key: 'variantATemplateCode', width: 20 }, { header: 'CTR A %', key: 'ctrAPct', width: 10 },
+          { header: 'Mẫu B', key: 'variantBTemplateCode', width: 20 }, { header: 'CTR B %', key: 'ctrBPct', width: 10 },
+          { header: 'Thắng cuộc', key: 'winnerVariant', width: 12 }, { header: 'Trạng thái', key: 'status', width: 12 }
+        ],
+        rows
+      })
+    },
+    onExportPdf: () => {
+      if (tab === 'approval') {
+        const exportRows = tplVersions.length > 0
+          ? tplVersions.map(v => ({
+              code: activeTpl?.code || '',
+              version: `v${v.versionNumber}`,
+              subject: v.subject || '—',
+              changeNote: v.changeNote || '—',
+              status: v.isPublished ? 'Đã Publish' : 'Chờ duyệt 4 mắt'
+            }))
+          : (activeTpl ? [{
+              code: activeTpl.code,
+              version: `v${activeTpl.version || 1}`,
+              subject: activeTpl.subject || '—',
+              changeNote: 'Phiên bản đang kích hoạt',
+              status: 'Đang chạy Live'
+            }] : [])
+        return api.exportTablePdf({
+          title: 'KIỂM DUYỆT MẪU TIN 4 MẮT TRƯỚC XUẤT BẢN',
+          subtitle: `Mẫu đang chọn: ${activeTpl?.code || '—'} · ${exportRows.length} phiên bản`,
+          fileName: 'MiniNotify-Duyet-Mau-4-Mat.pdf',
+          columns: [
+            { header: 'Mã mẫu', key: 'code', width: 18 },
+            { header: 'Phiên bản', key: 'version', width: 10 },
+            { header: 'Tiêu đề', key: 'subject', width: 24 },
+            { header: 'Ghi chú', key: 'changeNote', width: 22 },
+            { header: 'Trạng thái', key: 'status', width: 16 }
+          ],
+          rows: exportRows
+        })
+      }
+      return api.exportTablePdf({
+        title: 'BÁO CÁO HIỆU QUẢ A/B TESTING MẪU TIN', subtitle: `Tổng ${paged.totalCount} thử nghiệm`, fileName: 'MiniNotify-AB-Tests.pdf',
+        columns: [
+          { header: 'Mã Test', key: 'code', width: 14 }, { header: 'Tên', key: 'name', width: 28 },
+          { header: 'CTR A %', key: 'ctrAPct', width: 10 }, { header: 'CTR B %', key: 'ctrBPct', width: 10 },
+          { header: 'Thắng', key: 'winnerVariant', width: 10 }
+        ],
+        rows
+      })
+    }
+  }, [tab, rows, paged.totalCount, tplVersions, activeTpl])
+
   return (
     <>
       <Flash msg={msg} />
@@ -438,25 +535,6 @@ export function AbTestsPage() {
             <div className="muted">Chia tỷ lệ traffic Mẫu A vs Mẫu B, chạy mô phỏng lưu lượng & tự động Promote mẫu thắng cuộc vào Routing Rules</div>
           </div>
           <div className="row" style={{ gap: 8 }}>
-            <button type="button" className="btn ghost sm" onClick={() => api.exportTableXlsx({
-              title: 'Ket qua A/B Testing Mau Thong bao', sheetName: 'ABTests', fileName: 'MiniNotify-AB-Tests.xlsx',
-              columns: [
-                { header: 'Mã Test', key: 'code', width: 16 }, { header: 'Tên thử nghiệm', key: 'name', width: 32 },
-                { header: 'Mẫu A', key: 'variantATemplateCode', width: 20 }, { header: 'CTR A %', key: 'ctrAPct', width: 10 },
-                { header: 'Mẫu B', key: 'variantBTemplateCode', width: 20 }, { header: 'CTR B %', key: 'ctrBPct', width: 10 },
-                { header: 'Thắng cuộc', key: 'winnerVariant', width: 12 }, { header: 'Trạng thái', key: 'status', width: 12 }
-              ],
-              rows
-            }).catch(e => setMsg({ ok: false, text: e.message }))}><Icon name="excel" size={14} /> Xuất Excel (.xlsx)</button>
-            <button type="button" className="btn ghost sm" onClick={() => api.exportTablePdf({
-              title: 'BÁO CÁO HIỆU QUẢ A/B TESTING MẪU TIN', subtitle: `Tổng ${paged.totalCount} thử nghiệm`, fileName: 'MiniNotify-AB-Tests.pdf',
-              columns: [
-                { header: 'Mã Test', key: 'code', width: 14 }, { header: 'Tên', key: 'name', width: 28 },
-                { header: 'CTR A %', key: 'ctrAPct', width: 10 }, { header: 'CTR B %', key: 'ctrBPct', width: 10 },
-                { header: 'Thắng', key: 'winnerVariant', width: 10 }
-              ],
-              rows
-            }).catch(e => setMsg({ ok: false, text: e.message }))}><Icon name="pdf" size={14} /> In / Tải PDF</button>
             <button type="button" className="btn sm" onClick={() => setEditing({ id: 0, code: '', name: '', eventType: 'COD_CONFIRM', channel: 2, variantATemplateCode: templates[0]?.code || 'ZNS_COD_CONFIRM', variantBTemplateCode: templates[1]?.code || 'ZNS_DELIVERED_QR', splitPctA: 50 })}>
               <Icon name="plus" size={14} /> Tạo A/B Test
             </button>

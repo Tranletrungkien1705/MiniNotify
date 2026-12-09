@@ -2,6 +2,7 @@ import React, { useEffect, useState } from 'react'
 import { useSearchParams } from 'react-router-dom'
 import { api, CHANNELS, fmtDateTime, fmtVnd } from '../api'
 import { Badge, Field, Flash, Icon, Modal, Pager } from '../components/Ui'
+import { useVinaPageExport } from '../vinacore-ui/index.js'
 
 export function Send() {
   const [searchParams] = useSearchParams()
@@ -63,6 +64,92 @@ export function Send() {
       setMsg({ ok: r.data.failed === 0, text: `Hoàn tất batch ${r.data.total} người nhận: ${r.data.sent} thành công, ${r.data.failed} thất bại.` })
     } catch (e) { setMsg({ ok: false, text: e.message }) }
   }
+
+  const buildSendExport = () => {
+    if (tab === 'smart') {
+      const rows = (smartRes?.attempts || []).length > 0
+        ? smartRes.attempts
+        : [{
+            channel: CHANNELS[Number(smart.preferredChannel)] || 'Zalo',
+            provider: 'SmartRouting',
+            toAddress: smart.phone || smart.email,
+            status: 'Cấu hình chờ gửi',
+            code: smart.eventType,
+            detail: smart.body,
+            costVnd: 220
+          }]
+      return {
+        title: `Điều phối Smart Routing (${smart.eventType})`,
+        fileName: 'smart-routing-gui-tin',
+        columns: [
+          { header: 'Kênh', key: 'channel', width: 12 },
+          { header: 'Nhà cung cấp', key: 'provider', width: 16 },
+          { header: 'Người nhận', key: 'toAddress', width: 22 },
+          { header: 'Trạng thái', key: 'status', width: 16 },
+          { header: 'Mã / Event', key: 'code', width: 16 },
+          { header: 'Chi tiết / Nội dung', key: 'detail', width: 42 },
+          { header: 'Cước (VNĐ)', key: 'costVnd', width: 14 }
+        ],
+        rows
+      }
+    }
+    if (tab === 'direct') {
+      return {
+        title: 'Bản nháp Gửi thông báo trực tiếp',
+        fileName: 'gui-tin-truc-tiep',
+        columns: [
+          { header: 'Kênh', key: 'channel', width: 12 },
+          { header: 'Người nhận', key: 'to', width: 26 },
+          { header: 'Tiêu đề', key: 'subject', width: 28 },
+          { header: 'Nội dung', key: 'body', width: 44 }
+        ],
+        rows: [{ channel: CHANNELS[Number(d.channel)] || 'Email', to: d.to || '—', subject: d.subject || '—', body: d.body || '—' }]
+      }
+    }
+    if (tab === 'tpl') {
+      return {
+        title: `Gửi thông báo theo mẫu (${t.code})`,
+        fileName: 'gui-tin-theo-mau',
+        columns: [
+          { header: 'Mã mẫu', key: 'code', width: 20 },
+          { header: 'Người nhận', key: 'to', width: 26 },
+          { header: 'Dữ liệu biến JSON', key: 'dataText', width: 46 }
+        ],
+        rows: [{ code: t.code, to: t.to || '—', dataText: t.dataText }]
+      }
+    }
+    const recipients = b.recipientsText.split(/[\n,;]+/).map(x => x.trim()).filter(Boolean)
+    return {
+      title: 'Danh sách Gửi hàng loạt (Audience Batch)',
+      fileName: 'gui-tin-hang-loat-batch',
+      columns: [
+        { header: 'STT', key: 'idx', width: 8 },
+        { header: 'Kênh', key: 'channel', width: 12 },
+        { header: 'Mã mẫu', key: 'templateCode', width: 18 },
+        { header: 'Người nhận', key: 'recipient', width: 28 },
+        { header: 'Tiêu đề', key: 'subject', width: 28 }
+      ],
+      rows: recipients.map((r, i) => ({
+        idx: i + 1,
+        channel: CHANNELS[Number(b.channel)] || 'Email',
+        templateCode: b.templateCode || 'Trực tiếp',
+        recipient: r,
+        subject: b.subject || '—'
+      }))
+    }
+  }
+
+  useVinaPageExport({
+    title: 'Gửi Smart Routing & Batch',
+    onExportExcel: () => {
+      const spec = buildSendExport()
+      return api.exportTableXlsx({ ...spec, sheetName: 'GuiThongBao', fileName: `${spec.fileName}.xlsx` })
+    },
+    onExportPdf: () => {
+      const spec = buildSendExport()
+      return api.exportTablePdf({ ...spec, title: spec.title.toUpperCase(), fileName: `${spec.fileName}.pdf` })
+    }
+  }, [tab, smart, smartRes, d, t, b])
 
   return (
     <>
@@ -207,6 +294,37 @@ export function Orgs({ onSwitched }) {
   }
   useEffect(() => { load() }, [q, page, pageSize])
 
+  useVinaPageExport({
+    title: 'Quản trị Tenant & API Keys',
+    onExportExcel: () => api.exportTableXlsx({
+      title: 'Danh sách Tổ chức Multi-Tenant',
+      sheetName: 'ToChuc',
+      fileName: 'to-chuc-orgs.xlsx',
+      columns: [
+        { header: 'Mã Org', key: 'code', width: 16 },
+        { header: 'Tên tổ chức', key: 'name', width: 28 },
+        { header: 'MST', key: 'taxCode', width: 15 },
+        { header: 'Gói', key: 'planTier', width: 14 },
+        { header: 'Số dư ví (VNĐ)', key: 'creditBalanceVnd', width: 18 },
+        { header: 'API Key', key: 'apiKeyMasked', width: 20 }
+      ],
+      rows: paged.items || []
+    }),
+    onExportPdf: () => api.exportTablePdf({
+      title: 'DANH MỤC TỔ CHỨC & API KEYS',
+      subtitle: `Tổng ${paged.totalCount} tổ chức`,
+      fileName: 'to-chuc-orgs.pdf',
+      columns: [
+        { header: 'Mã Org', key: 'code', width: 14 },
+        { header: 'Tên tổ chức', key: 'name', width: 26 },
+        { header: 'Gói', key: 'planTier', width: 12 },
+        { header: 'API Key', key: 'apiKeyMasked', width: 18 },
+        { header: 'Số dư ví', key: 'creditBalanceVnd', width: 14 }
+      ],
+      rows: paged.items || []
+    })
+  }, [paged.items, paged.totalCount])
+
   const save = async () => {
     try {
       const payload = {
@@ -269,33 +387,6 @@ export function Orgs({ onSwitched }) {
             <div className="muted">Cô lập dữ liệu mẫu tin, luật định tuyến và nhật ký theo Tenant (`X-Api-Key` / `org_key`)</div>
           </div>
           <div className="row" style={{ gap: 8 }}>
-            <button type="button" className="btn ghost sm" onClick={() => api.exportTableXlsx({
-              title: 'Danh sách Tổ chức Multi-Tenant',
-              sheetName: 'ToChuc',
-              fileName: 'to-chuc-orgs.xlsx',
-              columns: [
-                { header: 'Mã Org', key: 'code', width: 16 },
-                { header: 'Tên tổ chức', key: 'name', width: 28 },
-                { header: 'MST', key: 'taxCode', width: 15 },
-                { header: 'Gói', key: 'planTier', width: 14 },
-                { header: 'Số dư ví (VNĐ)', key: 'creditBalanceVnd', width: 18 },
-                { header: 'API Key', key: 'apiKeyMasked', width: 20 }
-              ],
-              rows: paged.items || []
-            }).catch(e => alert(e.message))}><Icon name="excel" size={14} /> Xuất Excel (.xlsx)</button>
-            <button type="button" className="btn ghost sm" onClick={() => api.exportTablePdf({
-              title: 'DANH MỤC TỔ CHỨC & API KEYS',
-              subtitle: `Tổng ${paged.totalCount} tổ chức`,
-              fileName: 'to-chuc-orgs.pdf',
-              columns: [
-                { header: 'Mã Org', key: 'code', width: 14 },
-                { header: 'Tên tổ chức', key: 'name', width: 26 },
-                { header: 'Gói', key: 'planTier', width: 12 },
-                { header: 'API Key', key: 'apiKeyMasked', width: 18 },
-                { header: 'Số dư ví', key: 'creditBalanceVnd', width: 14 }
-              ],
-              rows: paged.items || []
-            }).catch(e => alert(e.message))}><Icon name="pdf" size={14} /> In / Tải PDF</button>
             <button type="button" className="btn sm" onClick={() => setEdit({ id: null, code: '', name: '', taxCode: '', planTier: 'Business', rateLimitPerSec: 60, creditBalanceVnd: 10000000, webhookCallbackUrl: '', isActive: true })}>
               <Icon name="plus" size={14} /> Thêm tổ chức
             </button>

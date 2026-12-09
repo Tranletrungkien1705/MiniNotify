@@ -2,6 +2,7 @@ import React, { useEffect, useState } from 'react'
 import { useSearchParams } from 'react-router-dom'
 import { api, CHANNELS, NSTATUS, fmtDateTime, fmtVnd, parseLogs } from '../api'
 import { Badge, Drawer, Field, Flash, Icon, Modal, Pager } from '../components/Ui'
+import { useVinaPageExport } from '../vinacore-ui/index.js'
 
 export function NotificationDetailDrawer({ n, onClose, onChanged }) {
   const [msg, setMsg] = useState(null)
@@ -101,6 +102,12 @@ export function Notifications() {
   }
   useEffect(() => { load() }, [status, channel, provider, q, page, pageSize])
 
+  useVinaPageExport({
+    title: 'Nhật ký Hàng đợi Outbox đa kênh',
+    onExportExcel: () => api.exportNotificationsXlsx(status === '' ? null : Number(status), channel === '' ? null : Number(channel)),
+    onExportPdf: () => api.exportNotificationsPdf(status === '' ? null : Number(status), channel === '' ? null : Number(channel))
+  }, [status, channel])
+
   const remove = async (e, id) => {
     e.stopPropagation()
     if (!confirm(`Xóa bản ghi thông báo #${id}?`)) return
@@ -117,14 +124,6 @@ export function Notifications() {
       <div className="card">
         <div className="card-header">
           <h1 className="card-title">Nhật ký gửi thông báo đa kênh</h1>
-          <div className="row" style={{ gap: 8 }}>
-            <button type="button" className="btn ghost sm" onClick={() => api.exportNotificationsXlsx(status === '' ? null : Number(status), channel === '' ? null : Number(channel)).catch(e => alert(e.message))}>
-              <Icon name="excel" size={14} /> Xuất Excel (.xlsx)
-            </button>
-            <button type="button" className="btn ghost sm" onClick={() => api.exportNotificationsPdf(status === '' ? null : Number(status), channel === '' ? null : Number(channel)).catch(e => alert(e.message))}>
-              <Icon name="pdf" size={14} /> In / Tải PDF
-            </button>
-          </div>
         </div>
 
         <div className="filter-bar">
@@ -257,6 +256,80 @@ export function DlqWorkbench() {
   }
   useEffect(() => { load() }, [channel, q, includeResolved, page, pageSize])
 
+  useVinaPageExport({
+    title: tab === 'reconcile'
+      ? 'Đối soát Cước Viễn thông & Bù trừ DLQ'
+      : 'Hàng đợi Lỗi Dead-Letter Queue (DLQ)',
+    onExportExcel: () => {
+      if (tab === 'reconcile') {
+        const chRows = bi?.byChannel || []
+        return api.exportTableXlsx({
+          title: 'Đối soát Cước Viễn thông & Bù trừ Tin lỗi DLQ',
+          sheetName: 'DoiSoatCuocDLQ',
+          fileName: 'doi-soat-cuoc-dlq.xlsx',
+          columns: [
+            { header: 'Kênh / Nhà mạng', key: 'channel', width: 18 },
+            { header: 'Tổng gửi', key: 'total', width: 12 },
+            { header: 'Đã giao', key: 'delivered', width: 12 },
+            { header: 'Thất bại', key: 'failed', width: 12 },
+            { header: 'DLQ tồn', key: 'dlq', width: 12 },
+            { header: 'Segments', key: 'totalSegments', width: 14 },
+            { header: 'Cước/Tin đạt (VNĐ)', key: 'costPerDeliveredVnd', width: 18 },
+            { header: 'Tổng cước (VNĐ)', key: 'totalCostVnd', width: 18 }
+          ],
+          rows: chRows
+        })
+      }
+      return api.exportTableXlsx({
+        title: 'Danh sách Dead-Letter Queue (DLQ)',
+        sheetName: 'DLQ',
+        fileName: 'dlq-queue.xlsx',
+        columns: [
+          { header: 'ID', key: 'id', width: 10 },
+          { header: 'Kênh', key: 'channelText', width: 12 },
+          { header: 'Người nhận', key: 'toAddress', width: 28 },
+          { header: 'Mã lỗi', key: 'resultCode', width: 12 },
+          { header: 'Lý do DLQ', key: 'dlqReason', width: 40 },
+          { header: 'Retry', key: 'retryCount', width: 10 },
+          { header: 'Đã xử lý', key: 'dlqResolved', width: 12 }
+        ],
+        rows: paged.items || []
+      })
+    },
+    onExportPdf: () => {
+      if (tab === 'reconcile') {
+        const chRows = bi?.byChannel || []
+        return api.exportTablePdf({
+          title: 'ĐỐI SOÁT CƯỚC VIỄN THÔNG & BÙ TRỪ DLQ',
+          subtitle: `Tổng cước: ${fmtVnd(bi?.totalCostVnd)} · Tiết kiệm ZNS: ${fmtVnd(bi?.znsSavingsVnd)}`,
+          fileName: 'doi-soat-cuoc-dlq.pdf',
+          columns: [
+            { header: 'Kênh', key: 'channel', width: 14 },
+            { header: 'Tổng gửi', key: 'total', width: 10 },
+            { header: 'Đã giao', key: 'delivered', width: 10 },
+            { header: 'DLQ', key: 'dlq', width: 8 },
+            { header: 'Segments', key: 'totalSegments', width: 10 },
+            { header: 'Tổng cước (đ)', key: 'totalCostVnd', width: 18 }
+          ],
+          rows: chRows
+        })
+      }
+      return api.exportTablePdf({
+        title: 'BÁO CÁO HÀNG ĐỢI LỖI DEAD-LETTER QUEUE (DLQ)',
+        subtitle: `Tổng ${paged.totalCount} bản ghi DLQ`,
+        fileName: 'dlq-queue.pdf',
+        columns: [
+          { header: 'ID', key: 'id', width: 8 },
+          { header: 'Kênh', key: 'channelText', width: 10 },
+          { header: 'Người nhận', key: 'toAddress', width: 22 },
+          { header: 'Mã', key: 'resultCode', width: 10 },
+          { header: 'Lý do DLQ', key: 'dlqReason', width: 32 }
+        ],
+        rows: paged.items || []
+      })
+    }
+  }, [tab, paged.items, paged.totalCount, bi])
+
   const openEditor = (n) => {
     setInspectItem(n)
     setEditForm({ channel: n.channel, toAddress: n.toAddress, subject: n.subject || '', body: n.body || '', resolveNote: 'Đã kiểm tra & xử lý thủ công' })
@@ -319,14 +392,6 @@ export function DlqWorkbench() {
               <h1 className="card-title">Đối soát Cước Nhà mạng &amp; Bù trừ Tin lỗi DLQ (ZNS / SMS / Email)</h1>
               <div className="muted">Tổng hợp sản lượng tính cước thực tế, đối chiếu số segment SMS/ZNS, chi phí thất bại DLQ và mức tiết kiệm từ Auto-Fallback</div>
             </div>
-            <div className="row" style={{ gap: 8 }}>
-              <button type="button" className="btn ghost sm" onClick={() => api.exportBiXlsx().catch(e => setMsg({ ok: false, text: e.message }))}>
-                <Icon name="excel" size={14} /> Xuất Đối soát Excel (.xlsx)
-              </button>
-              <button type="button" className="btn sm" onClick={() => api.exportBiPdf().catch(e => setMsg({ ok: false, text: e.message }))}>
-                <Icon name="pdf" size={14} /> In Bảng kê PDF
-              </button>
-            </div>
           </div>
 
           {bi ? (
@@ -383,38 +448,10 @@ export function DlqWorkbench() {
       <div className="card">
         <div className="card-header">
           <div>
-            <h1 className="card-title">Dead-Letter Queue (DLQ) & Xử lý Thất bại Vĩnh viễn</h1>
-            <div className="muted">Thanh lọc tin lỗi vượt ngưỡng retry (-124 Zalo, 550 Hard Bounce, 410 FCM, 504 Timeout), sửa payload & Requeue hàng loạt</div>
+            <h1 className="card-title">Dead-Letter Queue (DLQ) &amp; Xử lý Thất bại Vĩnh viễn</h1>
+            <div className="muted">Thanh lọc tin lỗi vượt ngưỡng retry (-124 Zalo, 550 Hard Bounce, 410 FCM, 504 Timeout), sửa payload &amp; Requeue hàng loạt</div>
           </div>
           <div className="row" style={{ gap: 8 }}>
-            <button type="button" className="btn ghost sm" onClick={() => api.exportTableXlsx({
-              title: 'Danh sách Dead-Letter Queue (DLQ)',
-              sheetName: 'DLQ',
-              fileName: 'dlq-queue.xlsx',
-              columns: [
-                { header: 'ID', key: 'id', width: 10 },
-                { header: 'Kênh', key: 'channelText', width: 12 },
-                { header: 'Người nhận', key: 'toAddress', width: 28 },
-                { header: 'Mã lỗi', key: 'resultCode', width: 12 },
-                { header: 'Lý do DLQ', key: 'dlqReason', width: 40 },
-                { header: 'Retry', key: 'retryCount', width: 10 },
-                { header: 'Đã xử lý', key: 'dlqResolved', width: 12 }
-              ],
-              rows: paged.items || []
-            }).catch(e => alert(e.message))}><Icon name="excel" size={14} /> Xuất Excel (.xlsx)</button>
-            <button type="button" className="btn ghost sm" onClick={() => api.exportTablePdf({
-              title: 'BÁO CÁO HÀNG ĐỢI LỖI DEAD-LETTER QUEUE (DLQ)',
-              subtitle: `Tổng ${paged.totalCount} bản ghi DLQ`,
-              fileName: 'dlq-queue.pdf',
-              columns: [
-                { header: 'ID', key: 'id', width: 8 },
-                { header: 'Kênh', key: 'channelText', width: 10 },
-                { header: 'Người nhận', key: 'toAddress', width: 22 },
-                { header: 'Mã', key: 'resultCode', width: 10 },
-                { header: 'Lý do DLQ', key: 'dlqReason', width: 32 }
-              ],
-              rows: paged.items || []
-            }).catch(e => alert(e.message))}><Icon name="pdf" size={14} /> In / Tải PDF</button>
             <button type="button" className="btn sm" disabled={checkedIds.length === 0} onClick={bulkRetry}>
               <Icon name="refresh" size={14} /> Bulk Retry ({checkedIds.length})
             </button>

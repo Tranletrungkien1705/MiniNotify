@@ -1,4 +1,4 @@
-import React, { useEffect } from 'react'
+import React, { useEffect, useRef } from 'react'
 
 export function Icon({ name, size = 16 }) {
   const p = { width: size, height: size, viewBox: '0 0 24 24', fill: 'none', stroke: 'currentColor', strokeWidth: 2, strokeLinecap: 'round', strokeLinejoin: 'round', 'aria-hidden': true }
@@ -55,15 +55,23 @@ export function Pager({ page, pageSize, totalCount, totalPages, onPage, onPageSi
   )
 }
 
-export function Modal({ title, onClose, wide, children, footer }) {
+export function Modal({ title, onClose, wide, small, children, footer }) {
+  const downOnBackdrop = useRef(false)
   useEffect(() => {
     const h = (e) => { if (e.key === 'Escape') onClose() }
     window.addEventListener('keydown', h)
     return () => window.removeEventListener('keydown', h)
   }, [onClose])
   return (
-    <div className="modal-bg" onClick={onClose}>
-      <div className={`modal ${wide ? 'wide' : ''}`} onClick={e => e.stopPropagation()}>
+    <div
+      className="modal-bg"
+      onMouseDown={e => { downOnBackdrop.current = e.target === e.currentTarget }}
+      onClick={e => {
+        if (downOnBackdrop.current && e.target === e.currentTarget) onClose()
+        downOnBackdrop.current = false
+      }}
+    >
+      <div className={`modal ${wide ? 'wide' : small ? 'sm' : ''}`} role="dialog" aria-modal="true">
         <div className="modal-head">
           <h2>{title}</h2>
           <button type="button" className="btn gray xs" onClick={onClose} aria-label="Đóng"><Icon name="close" size={14} /></button>
@@ -76,14 +84,22 @@ export function Modal({ title, onClose, wide, children, footer }) {
 }
 
 export function Drawer({ title, subtitle, badge, onClose, children, footer }) {
+  const downOnBackdrop = useRef(false)
   useEffect(() => {
     const h = (e) => { if (e.key === 'Escape') onClose() }
     window.addEventListener('keydown', h)
     return () => window.removeEventListener('keydown', h)
   }, [onClose])
   return (
-    <div className="drawer-bg" onClick={onClose}>
-      <aside className="drawer-panel" role="dialog" aria-modal="true" onClick={e => e.stopPropagation()}>
+    <div
+      className="drawer-bg"
+      onMouseDown={e => { downOnBackdrop.current = e.target === e.currentTarget }}
+      onClick={e => {
+        if (downOnBackdrop.current && e.target === e.currentTarget) onClose()
+        downOnBackdrop.current = false
+      }}
+    >
+      <aside className="drawer-panel" role="dialog" aria-modal="true">
         <div className="drawer-head">
           <div>
             <div className="row" style={{ gap: 8 }}>

@@ -1,8 +1,8 @@
-import React, { useEffect, useMemo, useState } from 'react'
+import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { Routes, Route, NavLink, Outlet, useLocation, useNavigate } from 'react-router-dom'
 import { api } from './api'
 import { Icon, Modal } from './components/Ui'
-import { VinaWorkflowMap, VinaCopilotDrawer, VinaConsentCheckbox, submitVinaConsent } from './vinacore-ui/index.js'
+import { VinaCopilotDrawer, VinaPageExportProvider, useVinaPageExportContext } from './vinacore-ui/index.js'
 import { Dashboard, BiReports } from './pages/DashboardAndBi'
 import { Notifications, DlqWorkbench } from './pages/NotificationsAndDlq'
 import { Templates, RoutingRules } from './pages/TemplatesAndRouting'
@@ -67,11 +67,62 @@ function Layout({ orgState }) {
   const [cmdOpen, setCmdOpen] = useState(false)
   const [cmdQ, setCmdQ] = useState('')
   const [notifyRole, setNotifyRole] = useState('Vận hành ZNS/SMS/Email')
-  const [consentOpen, setConsentOpen] = useState(false)
-  const [consentEmail, setConsentEmail] = useState('ops@mininotify.vn')
-  const [consentName, setConsentName] = useState('Vận hành Thông báo MiniNotify')
-  const [consentVal, setConsentVal] = useState({ consentProfileAndLogin: false, consentPreferencesAndAiHistory: true })
-  const [consentMsg, setConsentMsg] = useState('')
+  const [session, setSession] = useState({
+    authenticated: false,
+    checked: false,
+    name: null,
+    email: null,
+    tenant: null,
+    roles: [],
+    ssoAuthority: 'https://minisso.onrender.com',
+    ssoLoginUrl: '/api/auth/sso/login',
+    ssoRegisterUrl: 'https://minisso.onrender.com/register',
+    ssoPortalUrl: 'https://minisso.onrender.com/portal'
+  })
+  const [sessionModalOpen, setSessionModalOpen] = useState(false)
+  const [flashMsg, setFlashMsg] = useState(null)
+  const [exportBusy, setExportBusy] = useState('')
+  const cmdDownOnBackdrop = useRef(false)
+  const { exportConfig } = useVinaPageExportContext()
+
+  const flash = useCallback((ok, text) => {
+    setFlashMsg({ ok, text })
+    setTimeout(() => {
+      setFlashMsg(cur => (cur?.text === text ? null : cur))
+    }, 5500)
+  }, [])
+
+  const startSsoLogin = useCallback(() => {
+    const returnTo = `${window.location.pathname}${window.location.search}${window.location.hash}`
+    const base = session?.ssoLoginUrl || '/api/auth/sso/login'
+    window.location.assign(`${base}?returnTo=${encodeURIComponent(returnTo)}`)
+  }, [session?.ssoLoginUrl])
+
+  const fetchSession = useCallback(async () => {
+    try {
+      const r = await fetch('/api/auth/session', { credentials: 'same-origin' })
+      if (r.ok) {
+        const data = await r.json()
+        setSession(prev => ({ ...prev, ...data, checked: true }))
+        return data
+      }
+    } catch {}
+    setSession(prev => ({ ...prev, authenticated: false, checked: true }))
+    return null
+  }, [])
+
+  const handleLogout = async () => {
+    let ssoLogoutUrl = null
+    try {
+      const res = await fetch('/api/auth/logout', { method: 'POST', credentials: 'same-origin' })
+      const data = await res.json().catch(() => ({}))
+      ssoLogoutUrl = data?.ssoLogoutUrl || null
+    } catch {}
+    setSession(prev => ({ ...prev, authenticated: false, checked: true, name: null, email: null, tenant: null, roles: [] }))
+    if (ssoLogoutUrl) {
+      window.location.assign(ssoLogoutUrl)
+    }
+  }
 
   const syncWorkspaceRole = async (nextRole) => {
     setNotifyRole(nextRole)
@@ -79,11 +130,25 @@ function Layout({ orgState }) {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
       credentials: 'same-origin',
-      body: JSON.stringify({ role: nextRole, fullName: consentName, email: consentEmail })
+      body: JSON.stringify({ role: nextRole, fullName: `Chuyên viên ${nextRole}`, email: 'ops@mininotify.vn' })
     }).catch(() => {})
   }
 
-  useEffect(() => { syncWorkspaceRole(notifyRole) }, [])
+  useEffect(() => {
+    syncWorkspaceRole(notifyRole)
+    fetchSession()
+  }, [])
+
+  useEffect(() => {
+    const params = new URLSearchParams(window.location.search)
+    const ssoErr = params.get('sso_error')
+    if (ssoErr) {
+      flash(false, `Đăng nhập tập trung MiniSSO chưa hoàn tất (${ssoErr}). Vui lòng bấm Đăng nhập MiniSSO để thử lại.`)
+      params.delete('sso_error')
+      const clean = `${window.location.pathname}${params.toString() ? `?${params}` : ''}`
+      window.history.replaceState({}, '', clean)
+    }
+  }, [flash])
 
   useEffect(() => { setMobileNavOpen(false) }, [loc.pathname])
 
@@ -96,6 +161,8 @@ function Layout({ orgState }) {
         e.preventDefault(); setCmdOpen(o => !o); setCmdQ('')
       } else if (e.key === 'Escape') {
         setCmdOpen(false)
+        setSessionModalOpen(false)
+        setMobileNavOpen(false)
       }
     }
     window.addEventListener('keydown', h)
@@ -129,6 +196,28 @@ function Layout({ orgState }) {
     window.location.reload()
   }
 
+  const handleScreenExport = async (kind) => {
+    if (exportBusy) return
+    const handler = kind === 'xlsx' ? exportConfig?.onExportExcel : exportConfig?.onExportPdf
+    if (!handler) {
+      flash(false, `Màn hình "${activeSub?.label || 'hiện tại'}" chưa sẵn sàng dữ liệu để xuất ${kind.toUpperCase()}.`)
+      return
+    }
+    setExportBusy(kind)
+    try {
+      await handler()
+      flash(true, `Đã xuất ${kind === 'xlsx' ? 'Excel (.xlsx)' : 'PDF (.pdf)'} cho màn hình: ${exportConfig?.title || activeSub?.label}.`)
+    } catch (e) {
+      flash(false, e?.message || 'Xuất tệp thất bại.')
+    } finally {
+      setExportBusy('')
+    }
+  }
+
+  const ssoAuthority = session?.ssoAuthority || 'https://minisso.onrender.com'
+  const ssoPortalUrl = session?.ssoPortalUrl || `${ssoAuthority}/portal`
+  const copilotRoleLabel = (session?.authenticated && session?.roles?.length) ? session.roles.join(', ') : notifyRole
+
   return (
     <div className="vc-shell">
       <header className="vc-topbar">
@@ -143,14 +232,11 @@ function Layout({ orgState }) {
           </div>
         </div>
 
-        <nav className="vc-top-tabs" aria-label="Phân hệ chính">
-          {MODULES.map(m => (
-            <button key={m.key} type="button" className={`vc-top-tab ${activeMod.key === m.key ? 'active' : ''}`} onClick={() => nav(m.path)}>
-              <Icon name={m.icon} size={15} />
-              <span>{m.label}</span>
-            </button>
-          ))}
-        </nav>
+        <div className="vc-top-context">
+          <span className="vc-top-context-group">{activeMod.label}</span>
+          <span style={{ color: 'rgba(255,255,255,0.45)' }}>/</span>
+          <strong>{activeSub?.label}</strong>
+        </div>
 
         <div className="vc-top-right">
           {orgState.items?.length > 0 && (
@@ -163,15 +249,51 @@ function Layout({ orgState }) {
               {orgState.items.map(o => <option key={o.id} value={o.id}>{o.name}</option>)}
             </select>
           )}
-          <button type="button" className="vc-top-btn" onClick={() => api.exportNotificationsXlsx().catch(e => alert(e.message))}>
-            <Icon name="excel" size={13} /> <span>Xuất Excel (.xlsx)</span>
+          <button
+            type="button"
+            className="vc-top-btn export"
+            disabled={!!exportBusy || !exportConfig?.onExportExcel}
+            onClick={() => handleScreenExport('xlsx')}
+            title={`Xuất Excel (.xlsx) · ${exportConfig?.title || activeSub?.label || ''}`}
+          >
+            <Icon name="excel" size={13} /> <span>{exportBusy === 'xlsx' ? 'Đang xuất...' : 'Xuất Excel (.xlsx)'}</span>
           </button>
-          <button type="button" className="vc-top-btn" onClick={() => api.exportNotificationsPdf().catch(e => alert(e.message))}>
-            <Icon name="pdf" size={13} /> <span>In / Tải PDF</span>
+          <button
+            type="button"
+            className="vc-top-btn export"
+            disabled={!!exportBusy || !exportConfig?.onExportPdf}
+            onClick={() => handleScreenExport('pdf')}
+            title={`In / Tải PDF · ${exportConfig?.title || activeSub?.label || ''}`}
+          >
+            <Icon name="pdf" size={13} /> <span>{exportBusy === 'pdf' ? 'Đang tạo...' : 'In / Tải PDF'}</span>
           </button>
           <button type="button" className="vc-top-btn" onClick={() => { setCmdOpen(true); setCmdQ('') }}>
             <Icon name="search" size={13} /> <span className="vc-kbd">Ctrl+K</span>
           </button>
+          {session.authenticated ? (
+            <>
+              <button type="button" className="vc-top-btn" onClick={() => setSessionModalOpen(true)}>
+                {session.tenant ? `[${session.tenant}] ` : ''}{session.name || session.email || 'Tài khoản'}
+              </button>
+              <button type="button" className="vc-top-btn" onClick={handleLogout}>
+                Đăng xuất
+              </button>
+            </>
+          ) : (
+            <>
+              <button type="button" className="vc-top-btn" onClick={startSsoLogin}>
+                Đăng nhập MiniSSO
+              </button>
+              <a
+                className="vc-top-btn"
+                href={session.ssoRegisterUrl || 'https://minisso.onrender.com/register'}
+                target="_blank"
+                rel="noreferrer"
+              >
+                Đăng ký
+              </a>
+            </>
+          )}
         </div>
       </header>
 
@@ -179,9 +301,12 @@ function Layout({ orgState }) {
         {mobileNavOpen && <div className="mobile-nav-backdrop" onClick={() => setMobileNavOpen(false)} />}
         <aside className={`vc-sidebar ${collapsed ? 'collapsed' : ''} ${mobileNavOpen ? 'mobile-open' : ''}`}>
           <div className="vc-sidebar-head">
-            <span className="vc-sidebar-title">Danh mục & Nghiệp vụ</span>
+            <span className="vc-sidebar-title">Danh mục &amp; Nghiệp vụ</span>
             <button type="button" className="vc-collapse-btn" onClick={() => setCollapsed(c => !c)} aria-label="Thu gọn menu">
               <Icon name="menu" size={15} />
+            </button>
+            <button type="button" className="vc-sidebar-close" aria-label="Đóng menu" onClick={() => setMobileNavOpen(false)}>
+              ✕
             </button>
           </div>
           <div className="vc-sidebar-search">
@@ -202,7 +327,9 @@ function Layout({ orgState }) {
             })}
           </nav>
           <div className="vc-sidebar-foot">
-            <span>VinaCore Notify</span>
+            <a href={ssoPortalUrl} target="_blank" rel="noreferrer" style={{ color: 'var(--brand)', fontWeight: 600, textDecoration: 'none' }}>
+              ← Cổng 39 App
+            </a>
             <span className="badge primary">PRO</span>
           </div>
         </aside>
@@ -226,78 +353,66 @@ function Layout({ orgState }) {
                 <option value="Admin">Vai trò: Admin</option>
                 <option value="Guest">Vai trò: Guest</option>
               </select>
-              <button type="button" className="btn ghost sm" onClick={() => { setConsentMsg(''); setConsentOpen(true) }}>
-                <Icon name="shield" size={14} /> NĐ 13/2023
-              </button>
-              <button type="button" className="btn ghost sm" onClick={() => api.exportNotificationsXlsx().catch(e => alert(e.message))}><Icon name="excel" size={14} /> Xuất Excel (.xlsx)</button>
-              <button type="button" className="btn ghost sm" onClick={() => api.exportNotificationsPdf().catch(e => alert(e.message))}><Icon name="pdf" size={14} /> In / Tải PDF</button>
               <button type="button" className="btn ghost sm" onClick={() => nav('/dlq')}><Icon name="dlq" size={14} /> DLQ</button>
               <button type="button" className="btn sm" onClick={() => nav('/send')}><Icon name="send" size={14} /> Gửi thông báo</button>
             </div>
           </div>
-          <div className="content-body"><Outlet /></div>
+          <div className="content-body">
+            {flashMsg && (
+              <div className={`flash ${flashMsg.ok ? 'ok' : 'err'}`}>
+                <span>{flashMsg.text}</span>
+                <button type="button" className="btn xs gray" onClick={() => setFlashMsg(null)}>Đóng</button>
+              </div>
+            )}
+            <Outlet context={{ flash }} />
+          </div>
         </main>
       </div>
 
-      {consentOpen && (
+      {sessionModalOpen && (
         <Modal
-          title="Quyền riêng tư & Đồng thuận Dữ liệu (NĐ 13/2023)"
-          onClose={() => setConsentOpen(false)}
+          title="Tài khoản & Tổ chức (MiniSSO Tập trung)"
+          small
+          onClose={() => setSessionModalOpen(false)}
           footer={
             <>
-              <button type="button" className="btn gray sm" onClick={() => setConsentOpen(false)}>Đóng</button>
               <button
                 type="button"
-                className="btn sm"
-                disabled={!consentVal.consentProfileAndLogin || !consentEmail.trim() || !consentName.trim()}
-                onClick={async () => {
-                  try {
-                    const saved = await submitVinaConsent('', {
-                      userId: consentEmail.trim(),
-                      email: consentEmail.trim(),
-                      fullName: consentName.trim(),
-                      role: notifyRole,
-                      systemCode: 'MiniNotify',
-                      consentProfileAndLogin: consentVal.consentProfileAndLogin,
-                      consentPreferencesAndAiHistory: consentVal.consentPreferencesAndAiHistory
-                    })
-                    setConsentMsg(`Đã lưu xác nhận đồng thuận NĐ 13/2023 (v${saved.policyVersion || '2026.1'}).`)
-                  } catch (ex) {
-                    setConsentMsg(ex?.message || 'Lỗi lưu đồng thuận.')
-                  }
+                className="btn danger sm"
+                onClick={() => {
+                  setSessionModalOpen(false)
+                  handleLogout()
                 }}
               >
-                Lưu đồng thuận
+                Đăng xuất SSO
               </button>
+              <a
+                href={`${ssoAuthority}/privacy-consent`}
+                target="_blank"
+                rel="noreferrer"
+                className="btn ghost sm"
+                style={{ textDecoration: 'none' }}
+              >
+                Quản trị tài khoản &amp; NĐ 13
+              </a>
+              <button type="button" className="btn sm" onClick={() => setSessionModalOpen(false)}>Đóng</button>
             </>
           }
         >
-          <div style={{ display: 'grid', gap: 12 }}>
-            <div className="form-grid">
-              <div>
-                <label>Họ và tên *</label>
-                <input value={consentName} onChange={e => setConsentName(e.target.value)} required />
-              </div>
-              <div>
-                <label>Email công việc *</label>
-                <input type="email" value={consentEmail} onChange={e => setConsentEmail(e.target.value)} required />
-              </div>
-            </div>
-            {consentMsg && <div className="flash ok" role="status"><span>{consentMsg}</span></div>}
-            <VinaConsentCheckbox
-              consentProfileAndLogin={consentVal.consentProfileAndLogin}
-              consentPreferencesAndAiHistory={consentVal.consentPreferencesAndAiHistory}
-              onChange={setConsentVal}
-              showError={!consentVal.consentProfileAndLogin}
-            />
+          <div className="dl" style={{ marginBottom: 0 }}>
+            <div className="dl-item"><span className="k">Tổ chức (Tenant)</span><span className="v"><b>{session?.tenant || 'VinaCore'}</b></span></div>
+            <div className="dl-item"><span className="k">Người dùng</span><span className="v">{session?.name || '—'}</span></div>
+            <div className="dl-item"><span className="k">Email</span><span className="v">{session?.email || '—'}</span></div>
+            <div className="dl-item"><span className="k">Vai trò</span><span className="v mono">{(session?.roles || []).join(', ') || 'User'}</span></div>
           </div>
         </Modal>
       )}
 
       <VinaCopilotDrawer
-        key={notifyRole}
+        key={session?.email || notifyRole}
         botName="NotifyCopilot"
-        roleLabel={notifyRole}
+        ssoLoginUrl="/api/auth/sso/login"
+        roleLabel={copilotRoleLabel}
         providerLabel="Gemini 3.5 Flash"
         welcomeMessage="Xin chào! Tôi là NotifyCopilot (Gemini 3.5 Flash AI v1.2.0) — trợ lý Vận hành ZNS/SMS/Email & Marketing của MiniNotify. Hãy hỏi trạng thái Provider SLA/Circuit Breaker, danh sách lỗi DLQ, báo cáo tiết kiệm ZNS hoặc gửi thử thông báo (có Thẻ Xác Nhận)."
         onActionConfirmed={() => window.dispatchEvent(new CustomEvent('mininotify-refresh'))}
@@ -310,8 +425,15 @@ function Layout({ orgState }) {
       />
 
       {cmdOpen && (
-        <div className="modal-bg" onClick={() => setCmdOpen(false)}>
-          <div className="modal cmd-modal" onClick={e => e.stopPropagation()}>
+        <div
+          className="modal-bg"
+          onMouseDown={e => { cmdDownOnBackdrop.current = e.target === e.currentTarget }}
+          onClick={e => {
+            if (cmdDownOnBackdrop.current && e.target === e.currentTarget) setCmdOpen(false)
+            cmdDownOnBackdrop.current = false
+          }}
+        >
+          <div className="modal cmd-modal">
             <input autoFocus className="cmd-input" placeholder="Tìm nhật ký, DLQ, mẫu tin, định tuyến, BI..." value={cmdQ} onChange={e => setCmdQ(e.target.value)} />
             <div className="cmd-list">
               {cmdItems.map((it, i) => (
@@ -335,21 +457,23 @@ export default function App() {
   useEffect(() => { reloadOrgs() }, [])
 
   return (
-    <Routes>
-      <Route path="/" element={<Layout orgState={orgState} />}>
-        <Route index element={<Dashboard />} />
-        <Route path="notifications" element={<Notifications />} />
-        <Route path="campaigns" element={<CampaignsPage />} />
-        <Route path="ab-tests" element={<AbTestsPage />} />
-        <Route path="providers" element={<ProvidersPage />} />
-        <Route path="webhooks" element={<WebhooksPage />} />
-        <Route path="dlq" element={<DlqWorkbench />} />
-        <Route path="templates" element={<Templates />} />
-        <Route path="routing" element={<RoutingRules />} />
-        <Route path="send" element={<Send />} />
-        <Route path="reports" element={<BiReports />} />
-        <Route path="masters/orgs" element={<Orgs onSwitched={reloadOrgs} />} />
-      </Route>
-    </Routes>
+    <VinaPageExportProvider>
+      <Routes>
+        <Route path="/" element={<Layout orgState={orgState} />}>
+          <Route index element={<Dashboard />} />
+          <Route path="notifications" element={<Notifications />} />
+          <Route path="campaigns" element={<CampaignsPage />} />
+          <Route path="ab-tests" element={<AbTestsPage />} />
+          <Route path="providers" element={<ProvidersPage />} />
+          <Route path="webhooks" element={<WebhooksPage />} />
+          <Route path="dlq" element={<DlqWorkbench />} />
+          <Route path="templates" element={<Templates />} />
+          <Route path="routing" element={<RoutingRules />} />
+          <Route path="send" element={<Send />} />
+          <Route path="reports" element={<BiReports />} />
+          <Route path="masters/orgs" element={<Orgs onSwitched={reloadOrgs} />} />
+        </Route>
+      </Routes>
+    </VinaPageExportProvider>
   )
 }

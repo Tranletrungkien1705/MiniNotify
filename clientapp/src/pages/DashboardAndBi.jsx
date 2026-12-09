@@ -2,7 +2,7 @@ import React, { useEffect, useState } from 'react'
 import { useNavigate } from 'react-router-dom'
 import { api, fmtDateTime, fmtVnd } from '../api'
 import { Badge, Flash, Icon } from '../components/Ui'
-import { VinaWorkflowMap } from '../vinacore-ui/index.js'
+import { VinaWorkflowMap, useVinaPageExport } from '../vinacore-ui/index.js'
 import { NotificationDetailDrawer } from './NotificationsAndDlq'
 
 export function Dashboard() {
@@ -12,6 +12,12 @@ export function Dashboard() {
   const [meta, setMeta] = useState({ providers: [], templates: 0, abTests: 0, campaigns: 0, orgs: 1 })
   const [selected, setSelected] = useState(null)
   const [err, setErr] = useState('')
+
+  useVinaPageExport({
+    title: 'Tổng quan Luồng Omnichannel',
+    onExportExcel: () => api.exportNotificationsXlsx(),
+    onExportPdf: () => api.exportNotificationsPdf()
+  }, [])
 
   const load = async () => {
     try {
@@ -202,11 +208,7 @@ export function Dashboard() {
         <div className="card-header">
           <div>
             <h2 className="card-title">Thông báo gần đây</h2>
-            <span className="muted">Nhấp vào dòng để xem nội dung, Delivery/Retry Logs & thao tác gửi lại</span>
-          </div>
-          <div className="row" style={{ gap: 8 }}>
-            <button type="button" className="btn ghost sm" onClick={() => api.exportNotificationsXlsx().catch(e => alert(e.message))}><Icon name="excel" size={14} /> Xuất Excel (.xlsx)</button>
-            <button type="button" className="btn ghost sm" onClick={() => api.exportNotificationsPdf().catch(e => alert(e.message))}><Icon name="pdf" size={14} /> In / Tải PDF</button>
+            <span className="muted">Nhấp vào dòng để xem nội dung, Delivery/Retry Logs &amp; thao tác gửi lại</span>
           </div>
         </div>
         <div className="table-wrap">
@@ -267,6 +269,12 @@ export function BiReports() {
   const [bi, setBi] = useState(null)
   const [err, setErr] = useState('')
 
+  useVinaPageExport({
+    title: 'Báo cáo Tỷ lệ Giao nhận & Chi phí Viễn thông BI',
+    onExportExcel: () => api.exportBiXlsx(),
+    onExportPdf: () => api.exportBiPdf()
+  }, [])
+
   useEffect(() => {
     api.notifyBi().then(r => setBi(r.data)).catch(e => setErr(e.message))
   }, [])
@@ -283,10 +291,6 @@ export function BiReports() {
           <div>
             <h1 className="card-title">Báo cáo Tỷ lệ Giao nhận & Chi phí Viễn thông BI</h1>
             <div className="muted">So sánh hiệu suất SMS / Zalo ZNS vs Email, tỷ lệ cứu vãn Auto-Fallback, mã lỗi & DLQ</div>
-          </div>
-          <div className="row" style={{ gap: 8 }}>
-            <button type="button" className="btn ghost sm" onClick={() => api.exportBiXlsx().catch(e => alert(e.message))}><Icon name="excel" size={14} /> Xuất BI Excel (.xlsx)</button>
-            <button type="button" className="btn sm" onClick={() => api.exportBiPdf().catch(e => alert(e.message))}><Icon name="pdf" size={14} /> Xuất BI PDF</button>
           </div>
         </div>
 
