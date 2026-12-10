@@ -2,7 +2,7 @@ import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { Routes, Route, NavLink, Outlet, useLocation, useNavigate } from 'react-router-dom'
 import { api } from './api'
 import { Icon, Modal } from './components/Ui'
-import { VinaAppRail, VinaCopilotDrawer,VinaPageExportProvider, useVinaPageExportContext } from './vinacore-ui/index.js'
+import { VinaAppRail, VinaCopilotDrawer,VinaPageExportProvider, useVinaPageExportContext, VinaLanguageSwitcher } from './vinacore-ui/index.js'
 import { Dashboard, BiReports } from './pages/DashboardAndBi'
 import { Notifications, DlqWorkbench } from './pages/NotificationsAndDlq'
 import { Templates, RoutingRules } from './pages/TemplatesAndRouting'
@@ -288,6 +288,7 @@ function Layout({ orgState }) {
         </div>
 
         <div className="vc-top-right">
+          <VinaLanguageSwitcher />
           {orgState.items?.length > 0 && (
             <select
               aria-label="Chuyển tổ chức"
@@ -428,7 +429,7 @@ function Layout({ orgState }) {
           }
         >
           <div className="dl" style={{ marginBottom: 0 }}>
-            <div className="dl-item"><span className="k">Tổ chức (Tenant)</span><span className="v"><b>{session?.tenant || 'VinaCore'}</b></span></div>
+            <div className="dl-item"><span className="k">Tổ chức</span><span className="v"><b>{session?.tenant || 'Chưa chọn tổ chức'}</b></span></div>
             <div className="dl-item"><span className="k">Người dùng</span><span className="v">{session?.name || '—'}</span></div>
             <div className="dl-item"><span className="k">Email</span><span className="v">{session?.email || '—'}</span></div>
             <div className="dl-item"><span className="k">Vai trò</span><span className="v mono">{(session?.roles || []).join(', ') || 'User'}</span></div>
@@ -442,10 +443,10 @@ function Layout({ orgState }) {
         ssoLoginUrl="/api/auth/sso/login"
         roleLabel={copilotRoleLabel}
         providerLabel="Gemini 3.5 Flash"
-        welcomeMessage="Xin chào! Tôi là NotifyCopilot (Gemini 3.5 Flash AI v1.2.0) — trợ lý Vận hành ZNS/SMS/Email & Marketing của MiniNotify. Hãy hỏi trạng thái Provider SLA/Circuit Breaker, danh sách lỗi DLQ, báo cáo tiết kiệm ZNS hoặc gửi thử thông báo (có Thẻ Xác Nhận)."
+        welcomeMessage="Xin chào! Tôi là NotifyCopilot (Gemini 3.5 Flash AI v1.2.0) — trợ lý Vận hành ZNS/SMS/Email & Marketing của MiniNotify. Hãy hỏi trạng thái nhà cung cấp & cơ chế ngắt kết nối tự động, danh sách lỗi DLQ, báo cáo tiết kiệm ZNS hoặc gửi thử thông báo (có Thẻ Xác Nhận)."
         onActionConfirmed={() => window.dispatchEvent(new CustomEvent('mininotify-refresh'))}
         suggestedPrompts={[
-          'Kiểm tra trạng thái Provider SLA và Circuit Breaker hiện tại',
+          'Kiểm tra trạng thái nhà cung cấp và ngắt kết nối tự động hiện tại',
           'Báo cáo BI chi phí và mức tiết kiệm nhờ ZNS',
           'Danh sách tin nhắn lỗi trong Dead-Letter Queue (DLQ)',
           'Gửi thử thông báo Zalo tới 0901234567 nội dung Kiểm tra vận hành ZNS'

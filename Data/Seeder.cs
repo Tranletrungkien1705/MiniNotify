@@ -432,8 +432,8 @@ public static class Seeder
                 MaxRetries = 2, CostPerPrimaryVnd = 220m, CostPerFallbackVnd = 750m
             });
             db.Notifications.AddRange(
-                new Notification { OrgId = SecondaryOrgId, TemplateId = t1.Id, TemplateName = t1.Name, EventType = "POD_SIGNED", Channel = Channel.Zalo, ToAddress = "0908111222", Subject = "Biên bản giao hàng VNL-99012", Body = "Kiện hàng VNL-99012 đã bàn giao tới Kho Bình Dương lúc 14:20.", Status = NotiStatus.Delivered, Provider = "ZaloOA", ResultCode = "0", UnitCostVnd = 220m, SentAt = now.AddMinutes(-30), DeliveredAt = now.AddMinutes(-29) },
-                new Notification { OrgId = SecondaryOrgId, TemplateId = t2.Id, TemplateName = t2.Name, EventType = "TRIP_DELAY", Channel = Channel.Sms, ToAddress = "0907333444", Subject = "", Body = "Chuyen xe 51C-882.10 giao van don VNL-99015 du kien tre 35 phut.", Status = NotiStatus.Failed, Provider = "SMSBrand", ResultCode = "504", Error = "Nhà mạng timeout", RetryCount = 2, MaxRetries = 2, IsDeadLetter = true, DlqReason = "Timeout nhà mạng SMSBrand" }
+                new Notification { OrgId = SecondaryOrgId, TemplateId = t1.Id, TemplateName = t1.Name, EventType = "POD_SIGNED", Channel = Channel.Zalo, ToAddress = "0908111222", Subject = "[Dữ liệu mẫu] Biên bản giao hàng", Body = "[Dữ liệu mẫu] Kiện hàng đã bàn giao tới kho nhận.", Status = NotiStatus.Delivered, Provider = "ZaloOA", ResultCode = "0", UnitCostVnd = 220m, SentAt = now.AddMinutes(-30), DeliveredAt = now.AddMinutes(-29) },
+                new Notification { OrgId = SecondaryOrgId, TemplateId = t2.Id, TemplateName = t2.Name, EventType = "TRIP_DELAY", Channel = Channel.Sms, ToAddress = "0907333444", Subject = "", Body = "[Dữ liệu mẫu] Chuyến xe giao vận đơn dự kiến trễ 35 phút.", Status = NotiStatus.Failed, Provider = "SMSBrand", ResultCode = "504", Error = "Nhà mạng timeout", RetryCount = 2, MaxRetries = 2, IsDeadLetter = true, DlqReason = "Timeout nhà mạng SMSBrand" }
             );
             await db.SaveChangesAsync();
         }
@@ -516,6 +516,10 @@ public static class Seeder
             "CREATE TABLE IF NOT EXISTS \"RoutingRules\" (\"Id\" INTEGER PRIMARY KEY AUTOINCREMENT, \"OrgId\" TEXT NOT NULL, \"Code\" TEXT NOT NULL DEFAULT '', \"Name\" TEXT NOT NULL DEFAULT '', \"EventType\" TEXT NOT NULL DEFAULT '*', \"Priority\" INTEGER NOT NULL DEFAULT 10, \"PrimaryChannel\" INTEGER NOT NULL DEFAULT 2, \"FallbackChain\" TEXT NOT NULL DEFAULT 'Zalo -> SMS -> Email', \"FallbackTemplateCode\" TEXT NULL, \"MaxRetries\" INTEGER NOT NULL DEFAULT 3, \"CostPerPrimaryVnd\" TEXT NOT NULL DEFAULT '220', \"CostPerFallbackVnd\" TEXT NOT NULL DEFAULT '850', \"Active\" INTEGER NOT NULL DEFAULT 1, \"UpdatedAt\" TEXT NOT NULL DEFAULT '2026-01-01')",
             "ALTER TABLE \"Orgs\" ADD COLUMN \"Code\" TEXT NOT NULL DEFAULT ''",
             "ALTER TABLE \"Orgs\" ADD COLUMN \"TaxCode\" TEXT NULL",
+            "ALTER TABLE \"Orgs\" ADD COLUMN \"LegalName\" TEXT NULL",
+            "ALTER TABLE \"Orgs\" ADD COLUMN \"Address\" TEXT NULL",
+            "ALTER TABLE \"Orgs\" ADD COLUMN \"Representative\" TEXT NULL",
+            "ALTER TABLE \"Orgs\" ADD COLUMN \"NetworkGroup\" TEXT NULL",
             "ALTER TABLE \"Orgs\" ADD COLUMN \"PlanTier\" TEXT NOT NULL DEFAULT 'Business'",
             "ALTER TABLE \"Orgs\" ADD COLUMN \"WebhookCallbackUrl\" TEXT NULL",
             "ALTER TABLE \"Orgs\" ADD COLUMN \"RateLimitPerSec\" INTEGER NOT NULL DEFAULT 50",
@@ -584,6 +588,10 @@ public static class Seeder
             $"CREATE TABLE IF NOT EXISTS mininotify.\"Notifications\" (\"Id\" serial PRIMARY KEY, \"OrgId\" uuid NOT NULL DEFAULT '{def}', \"TemplateId\" integer NULL, \"TemplateName\" text NULL, \"TemplateVersion\" integer NOT NULL DEFAULT 1, \"EventType\" text NULL, \"Priority\" text NOT NULL DEFAULT 'Normal', \"Channel\" integer NOT NULL DEFAULT 0, \"ToAddress\" text NOT NULL DEFAULT '', \"Subject\" text NOT NULL DEFAULT '', \"Body\" text NOT NULL DEFAULT '', \"Status\" integer NOT NULL DEFAULT 0, \"Provider\" text NULL, \"ResultCode\" text NULL, \"Error\" text NULL, \"RetryCount\" integer NOT NULL DEFAULT 0, \"MaxRetries\" integer NOT NULL DEFAULT 3, \"RetryLogsJson\" text NOT NULL DEFAULT '[]', \"IsDeadLetter\" boolean NOT NULL DEFAULT false, \"DlqReason\" text NULL, \"DlqResolved\" boolean NOT NULL DEFAULT false, \"DlqResolvedAt\" timestamp NULL, \"SegmentsCount\" integer NOT NULL DEFAULT 1, \"UnitCostVnd\" numeric(18,2) NOT NULL DEFAULT 0, \"FallbackUsed\" boolean NOT NULL DEFAULT false, \"FallbackFromChannel\" integer NULL, \"ParentNotificationId\" integer NULL, \"SentAt\" timestamp NULL, \"DeliveredAt\" timestamp NULL, \"CreatedAt\" timestamp NOT NULL DEFAULT now())",
             "ALTER TABLE mininotify.\"Orgs\" ADD COLUMN IF NOT EXISTS \"Code\" text NOT NULL DEFAULT ''",
             "ALTER TABLE mininotify.\"Orgs\" ADD COLUMN IF NOT EXISTS \"TaxCode\" text NULL",
+            "ALTER TABLE mininotify.\"Orgs\" ADD COLUMN IF NOT EXISTS \"LegalName\" text NULL",
+            "ALTER TABLE mininotify.\"Orgs\" ADD COLUMN IF NOT EXISTS \"Address\" text NULL",
+            "ALTER TABLE mininotify.\"Orgs\" ADD COLUMN IF NOT EXISTS \"Representative\" text NULL",
+            "ALTER TABLE mininotify.\"Orgs\" ADD COLUMN IF NOT EXISTS \"NetworkGroup\" text NULL",
             "ALTER TABLE mininotify.\"Orgs\" ADD COLUMN IF NOT EXISTS \"PlanTier\" text NOT NULL DEFAULT 'Business'",
             "ALTER TABLE mininotify.\"Orgs\" ADD COLUMN IF NOT EXISTS \"WebhookCallbackUrl\" text NULL",
             "ALTER TABLE mininotify.\"Orgs\" ADD COLUMN IF NOT EXISTS \"RateLimitPerSec\" integer NOT NULL DEFAULT 50",

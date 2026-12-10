@@ -273,7 +273,7 @@ public class ApiV1Controller(INotifyService svc, ICache cache, ITenantContext te
             .Where(o => string.IsNullOrWhiteSpace(q) || o.Name.Contains(q, StringComparison.OrdinalIgnoreCase) || o.Code.Contains(q, StringComparison.OrdinalIgnoreCase) || (o.TaxCode?.Contains(q, StringComparison.OrdinalIgnoreCase) ?? false))
             .Select(o => new
             {
-                o.Id, o.Code, o.Name, o.TaxCode, o.PlanTier, o.WebhookCallbackUrl,
+                o.Id, o.Code, o.Name, o.TaxCode, o.LegalName, o.Address, o.Representative, o.NetworkGroup, o.PlanTier, o.WebhookCallbackUrl,
                 o.RateLimitPerSec, o.CreditBalanceVnd, apiKeyMasked = MaskKey(o.ApiKey),
                 o.IsActive, o.CreatedAt, current = o.Id == tenant.OrgId
             }).ToList();
@@ -286,6 +286,7 @@ public class ApiV1Controller(INotifyService svc, ICache cache, ITenantContext te
         var (ok, msg, org) = await svc.CreateOrgAsync(new Org
         {
             Code = r.Code ?? "", Name = r.Name ?? "", TaxCode = r.TaxCode,
+            LegalName = r.LegalName, Address = r.Address, Representative = r.Representative, NetworkGroup = r.NetworkGroup,
             PlanTier = r.PlanTier ?? "Business", WebhookCallbackUrl = r.WebhookCallbackUrl,
             RateLimitPerSec = r.RateLimitPerSec > 0 ? r.RateLimitPerSec : 50,
             CreditBalanceVnd = r.CreditBalanceVnd >= 0 ? r.CreditBalanceVnd : 10_000_000m,
@@ -300,8 +301,9 @@ public class ApiV1Controller(INotifyService svc, ICache cache, ITenantContext te
         var (ok, msg, org) = await svc.UpdateOrgAsync(id, new Org
         {
             Code = r.Code ?? "", Name = r.Name ?? "", TaxCode = r.TaxCode,
+            LegalName = r.LegalName, Address = r.Address, Representative = r.Representative, NetworkGroup = r.NetworkGroup,
             PlanTier = r.PlanTier ?? "Business", WebhookCallbackUrl = r.WebhookCallbackUrl,
-            RateLimitPerSec = r.RateLimitPerSec, CreditBalanceVnd = r.CreditBalanceVnd, IsActive = r.IsActive
+            RateLimitPerSec = r.RateLimitPerSec,CreditBalanceVnd = r.CreditBalanceVnd, IsActive = r.IsActive
         });
         return ok ? Ok(new { ok, msg, id = org!.Id }) : BadRequest(new { error = msg });
     }
@@ -600,7 +602,7 @@ public class RequeueDlqReq { public int? Channel { get; set; } public string? To
 public class BulkDlqReq { public List<int>? Ids { get; set; } }
 public class ResolveDlqReq { public string? Note { get; set; } }
 public class RoutingRuleReq { public int Id { get; set; } public string? Code { get; set; } public string? Name { get; set; } public string? EventType { get; set; } public int Priority { get; set; } = 10; public int PrimaryChannel { get; set; } = 2; public string? FallbackChain { get; set; } public string? FallbackTemplateCode { get; set; } public int MaxRetries { get; set; } = 3; public decimal CostPerPrimaryVnd { get; set; } = 220m; public decimal CostPerFallbackVnd { get; set; } = 850m; public bool Active { get; set; } = true; }
-public class OrgReq { public string? Code { get; set; } public string? Name { get; set; } public string? TaxCode { get; set; } public string? PlanTier { get; set; } public string? WebhookCallbackUrl { get; set; } public int RateLimitPerSec { get; set; } = 50; public decimal CreditBalanceVnd { get; set; } = 10_000_000m; public bool IsActive { get; set; } = true; }
+public class OrgReq { public string? Code { get; set; } public string? Name { get; set; } public string? TaxCode { get; set; } public string? LegalName { get; set; } public string? Address { get; set; } public string? Representative { get; set; } public string? NetworkGroup { get; set; } public string? PlanTier { get; set; } public string? WebhookCallbackUrl { get; set; } public int RateLimitPerSec { get; set; } = 50; public decimal CreditBalanceVnd { get; set; } = 10_000_000m; public bool IsActive { get; set; } = true; }
 public class AudienceSegmentReq { public int Id { get; set; } public string? Code { get; set; } public string? Name { get; set; } public string? Description { get; set; } public string? FilterRuleJson { get; set; } }
 public class AudienceContactReq { public string? FullName { get; set; } public string? Phone { get; set; } public string? Email { get; set; } public string? DeviceToken { get; set; } public string? Tags { get; set; } public bool OptInZalo { get; set; } = true; public bool OptInSms { get; set; } = true; public bool OptInEmail { get; set; } = true; public bool IsSuppressed { get; set; } }
 public class CampaignReq { public int Id { get; set; } public string? Code { get; set; } public string? Name { get; set; } public int? SegmentId { get; set; } public string? TemplateCode { get; set; } public int Channel { get; set; } = 2; public bool RespectQuietHours { get; set; } = true; public DateTime? ScheduledAt { get; set; } }

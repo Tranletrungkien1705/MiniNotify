@@ -21,8 +21,8 @@ export function Send() {
   })
   const [smartRes, setSmartRes] = useState(null)
   const [d, setD] = useState({ channel: 0, to: '', subject: '', body: '' })
-  const [t, setT] = useState({ code: searchParams.get('tpl') || 'INV_ISSUED', to: '', dataText: '{"name":"Anh Nam","invoiceNo":"1C26TAA-00000002","total":"250.000.000đ","code":"HD2026"}' })
-  const [b, setB] = useState({ channel: 0, templateCode: '', recipientsText: 'kh1@congty.vn\nkh2@congty.vn', subject: 'Thông báo hệ thống', body: 'Kính gửi Quý khách hàng, hệ thống đã cập nhật tính năng mới.', dataText: '{}' })
+  const [t, setT] = useState({ code: searchParams.get('tpl') || 'INV_ISSUED', to: '', dataText: '' })
+  const [b, setB] = useState({ channel: 0, templateCode: '', recipientsText: '', subject: '', body: '', dataText: '' })
   const [msg, setMsg] = useState(null)
 
   const sendSmart = async () => {
@@ -295,9 +295,9 @@ export function Orgs({ onSwitched }) {
   useEffect(() => { load() }, [q, page, pageSize])
 
   useVinaPageExport({
-    title: 'Quản trị Tenant & API Keys',
+    title: 'Quản trị Tổ chức & Khóa kết nối',
     onExportExcel: () => api.exportTableXlsx({
-      title: 'Danh sách Tổ chức Multi-Tenant',
+      title: 'Danh sách Tổ chức / Khách hàng',
       sheetName: 'ToChuc',
       fileName: 'to-chuc-orgs.xlsx',
       columns: [
@@ -383,11 +383,11 @@ export function Orgs({ onSwitched }) {
       <div className="card">
         <div className="card-header">
           <div>
-            <h1 className="card-title">Quản trị Tổ chức (Multi-Tenant) & API Keys</h1>
-            <div className="muted">Cô lập dữ liệu mẫu tin, luật định tuyến và nhật ký theo Tenant (`X-Api-Key` / `org_key`)</div>
+            <h1 className="card-title">Quản trị Tổ chức / Khách hàng & Khóa kết nối</h1>
+            <div className="muted">Tách riêng dữ liệu mẫu tin, luật định tuyến và nhật ký theo từng tổ chức</div>
           </div>
           <div className="row" style={{ gap: 8 }}>
-            <button type="button" className="btn sm" onClick={() => setEdit({ id: null, code: '', name: '', taxCode: '', planTier: 'Business', rateLimitPerSec: 60, creditBalanceVnd: 10000000, webhookCallbackUrl: '', isActive: true })}>
+            <button type="button" className="btn sm" onClick={() => setEdit({ id: null, code: '', name: '', taxCode: '', legalName: '', representative: '', address: '', networkGroup: '', planTier: 'Business', rateLimitPerSec: 60, creditBalanceVnd: 10000000, webhookCallbackUrl: '', isActive: true })}>
               <Icon name="plus" size={14} /> Thêm tổ chức
             </button>
           </div>
@@ -452,6 +452,10 @@ export function Orgs({ onSwitched }) {
             <Field label="Mã tổ chức"><input className="mono" value={edit.code || ''} onChange={e => setEdit({ ...edit, code: e.target.value })} placeholder="VNC-BRANCH" /></Field>
             <Field label="Tên tổ chức *"><input value={edit.name || ''} onChange={e => setEdit({ ...edit, name: e.target.value })} /></Field>
             <Field label="Mã số thuế"><input className="mono" value={edit.taxCode || ''} onChange={e => setEdit({ ...edit, taxCode: e.target.value })} /></Field>
+            <Field label="Tên pháp nhân"><input value={edit.legalName || ''} onChange={e => setEdit({ ...edit, legalName: e.target.value })} /></Field>
+            <Field label="Người đại diện"><input value={edit.representative || ''} onChange={e => setEdit({ ...edit, representative: e.target.value })} /></Field>
+            <Field label="Địa chỉ"><input value={edit.address || ''} onChange={e => setEdit({ ...edit, address: e.target.value })} /></Field>
+            <Field label="Mạng lưới / Nhóm"><input value={edit.networkGroup || ''} onChange={e => setEdit({ ...edit, networkGroup: e.target.value })} /></Field>
             <Field label="Gói cước">
               <select value={edit.planTier || 'Business'} onChange={e => setEdit({ ...edit, planTier: e.target.value })}>
                 <option value="Starter">Starter</option>

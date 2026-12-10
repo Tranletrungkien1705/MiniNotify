@@ -11,6 +11,10 @@ public class Org
     public string Code { get; set; } = "";
     public string Name { get; set; } = "";
     public string? TaxCode { get; set; }
+    public string? LegalName { get; set; }
+    public string? Address { get; set; }
+    public string? Representative { get; set; }
+    public string? NetworkGroup { get; set; }
     public string PlanTier { get; set; } = "Business";
     public string? WebhookCallbackUrl { get; set; }
     public int RateLimitPerSec { get; set; } = 50;

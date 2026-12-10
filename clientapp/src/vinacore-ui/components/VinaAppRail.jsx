@@ -1,4 +1,5 @@
 import React, { useEffect, useRef, useState } from 'react';
+import { SSO_ORIGIN } from '../ssoConfig';
 
 const ICON_PATHS = {
   SSO: 'M12 2L3 7v6c0 5.55 3.84 10.74 9 12 5.16-1.26 9-6.45 9-12V7l-9-5zm0 6a3 3 0 110 6 3 3 0 010-6zm0 8c-2.67 0-5.33 1.34-6 2.67A8.96 8.96 0 0012 21a8.96 8.96 0 006-2.33C17.33 17.34 14.67 16 12 16z',
@@ -25,22 +26,19 @@ function RailIcon({ name, size = 18 }) {
 }
 
 export const VINACORE_RAIL_APPS = [
-  { key: 'SSO',      label: 'Cổng SSO & Tổ chức', short: 'Cổng SSO', url: 'https://minisso.onrender.com/portal' },
-  { key: 'CSKH',     label: 'CSKH & eTicket · MiniCSKH', short: 'CSKH', url: 'https://minicskh-4pir.onrender.com' },
-  { key: 'DMS',      label: 'Bán xe & Đại lý · MiniDMS', short: 'Bán xe', url: 'https://minidms-tk.onrender.com' },
-  { key: 'SERVICE',  label: 'Dịch vụ Xưởng · MiniService', short: 'Xưởng', url: 'https://miniservice-hytf.onrender.com' },
-  { key: 'WMS',      label: 'Kho vận · MiniWMS', short: 'Kho vận', url: 'https://miniwms.onrender.com' },
-  { key: 'PARTS',    label: 'Phụ tùng · MiniParts', short: 'Phụ tùng', url: 'https://miniparts.onrender.com' },
-  { key: 'INVOICE',  label: 'Hóa đơn TT78 · QinvoiceLite', short: 'Hóa đơn', url: 'https://qinvoicelite.onrender.com' },
-  { key: 'CONTRACT', label: 'Hợp đồng · MiniContract', short: 'Hợp đồng', url: 'https://minicontract-512u.onrender.com' },
-  { key: 'FORM',     label: 'Phê duyệt · MiniForm', short: 'Phê duyệt', url: 'https://miniform.onrender.com' },
-  { key: 'DROPSHIP', label: 'Dropship · DropshipOpsVN', short: 'Dropship', url: 'https://dropshipopsvn.onrender.com' },
+  { key: 'SSO',      slug: 'minisso',       label: 'Cổng SSO & Tổ chức', short: 'Cổng SSO', url: `${SSO_ORIGIN}/portal`, suffix: '/portal' },
+  { key: 'CSKH',     slug: 'minicskh',      label: 'CSKH & eTicket · MiniCSKH', short: 'CSKH', url: 'https://minicskh-2afa.onrender.com' },
+  { key: 'DMS',      slug: 'minidms',       label: 'Bán xe & Đại lý · MiniDMS', short: 'Bán xe', url: 'https://minidms-tk.onrender.com' },
+  { key: 'SERVICE',  slug: 'miniservice',   label: 'Dịch vụ Xưởng · MiniService', short: 'Xưởng', url: 'https://miniservice-ev12.onrender.com' },
+  { key: 'WMS',      slug: 'miniwms',       label: 'Kho vận · MiniWMS', short: 'Kho vận', url: 'https://miniwms-iegk.onrender.com' },
+  { key: 'PARTS',    slug: 'miniparts',     label: 'Phụ tùng · MiniParts', short: 'Phụ tùng', url: 'https://miniparts-yzv3.onrender.com' },
+  { key: 'INVOICE',  slug: 'qinvoicelite',  label: 'Hóa đơn TT78 · QinvoiceLite', short: 'Hóa đơn', url: 'https://qinvoicelite.onrender.com' },
+  { key: 'CONTRACT', slug: 'minicontract',  label: 'Hợp đồng · MiniContract', short: 'Hợp đồng', url: 'https://minicontract-512u.onrender.com' },
+  { key: 'FORM',     slug: 'miniform',      label: 'Phê duyệt · MiniForm', short: 'Phê duyệt', url: 'https://miniform.onrender.com' },
+  { key: 'DROPSHIP', slug: 'dropshipopsvn', label: 'Dropship · DropshipOpsVN', short: 'Dropship', url: 'https://dropshipopsvn.onrender.com' },
 ];
 
-const DEFAULT_NOTIFS = [
-  { id: 'n1', level: 'info', title: 'Đồng bộ định danh MiniSSO', desc: 'Phiên đăng nhập hợp lệ 72 giờ · Có thể cập nhật ảnh đại diện & logo công ty tại MiniSSO.', href: 'https://minisso.onrender.com/users', time: 'Vừa xong' },
-  { id: 'n2', level: 'ok',   title: 'Sơ đồ Tổ chức & Phân quyền', desc: 'Quản lý cây phòng ban, lịch sử tổ chức & logo thương hiệu tập trung.', href: 'https://minisso.onrender.com/org-chart', time: 'Hệ thống' },
-];
+const DEFAULT_NOTIFS = [];
 
 /**
  * Thanh App Rail dọc chuẩn SkyCS (78px, xanh đậm #00703c) có Icon SVG + Nhãn tiếng Việt rõ ràng + Chuông Thông báo + Logo Công ty + Avatar User.
@@ -62,6 +60,16 @@ export function VinaAppRail({
   const [notifOpen, setNotifOpen] = useState(false);
   const [sessionOpen, setSessionOpen] = useState(false);
   const [liveNotifs, setLiveNotifs] = useState(null);
+  const [dbUrlMap, setDbUrlMap] = useState(() => {
+    try {
+      const raw = window.sessionStorage.getItem('vc_rail_db_urls_v1');
+      if (raw) {
+        const parsed = JSON.parse(raw);
+        if (parsed && parsed.ts && Date.now() - parsed.ts < 300000 && parsed.map) return parsed.map;
+      }
+    } catch {}
+    return {};
+  });
   const [autoAvatar, setAutoAvatar] = useState('');
   const [autoUser, setAutoUser] = useState({ name: '', email: '', role: '' });
   const [readIds, setReadIds] = useState(() => {
@@ -88,10 +96,28 @@ export function VinaAppRail({
   useEffect(() => {
     let alive = true;
     const isLocal = window.location.hostname === '127.0.0.1' || window.location.hostname === 'localhost';
+    const isSsoHost = window.location.hostname.includes('minisso') || (isLocal && window.location.port === '5099');
+    const appsApiUrl = isSsoHost ? '/api/v1/portal/apps' : `${SSO_ORIGIN}/api/v1/portal/apps`;
+    if (Object.keys(dbUrlMap).length === 0) {
+      fetch(appsApiUrl, { credentials: 'omit' })
+        .then((r) => (r.ok ? r.json() : null))
+        .then((list) => {
+          if (!alive || !Array.isArray(list)) return;
+          const nextMap = {};
+          list.forEach((item) => {
+            if (item?.slug && item?.url) nextMap[String(item.slug).toLowerCase()] = String(item.url).replace(/\/+$/, '');
+          });
+          if (Object.keys(nextMap).length > 0) {
+            setDbUrlMap(nextMap);
+            try { window.sessionStorage.setItem('vc_rail_db_urls_v1', JSON.stringify({ ts: Date.now(), map: nextMap })); } catch {}
+          }
+        })
+        .catch(() => {});
+    }
     if (!notifications) {
       const feedUrl = (window.location.hostname.includes('minisso') || isLocal && window.location.port === '5099')
         ? '/api/v1/notifications/feed'
-        : 'https://minisso.onrender.com/api/v1/notifications/feed';
+        : `${SSO_ORIGIN}/api/v1/notifications/feed`;
       fetch(feedUrl, { credentials: 'omit' })
         .then((r) => (r.ok ? r.json() : null))
         .then((data) => {
@@ -130,7 +156,7 @@ export function VinaAppRail({
     ? notifications
     : (Array.isArray(liveNotifs) && liveNotifs.length > 0 ? liveNotifs : DEFAULT_NOTIFS);
   const unreadCount = notifList.filter((n) => !readIds.has(n.id)).length;
-  const effectiveLogo = companyLogoUrl || 'https://minisso.onrender.com/api/v1/media/branding';
+  const effectiveLogo = companyLogoUrl || `${SSO_ORIGIN}/api/v1/media/branding`;
 
   // Universal fallback: double-clicking ANY data table row on ANY of the 39 apps opens a clean detail modal
   // if the page did not already open its own custom modal/drawer.
@@ -193,7 +219,7 @@ export function VinaAppRail({
       <div className="vc-skycs-rail-apps">
         <a
           className="vc-skycs-rail-logo"
-          href="https://minisso.onrender.com/portal"
+          href={`${SSO_ORIGIN}/portal`}
           title={`${companyName} · Cổng 39 Ứng dụng`}
           aria-label={companyName}
         >
@@ -211,6 +237,8 @@ export function VinaAppRail({
 
         {VINACORE_RAIL_APPS.map((app) => {
           const isCurrent = String(activeKey).toUpperCase() === app.key;
+          const dbBase = app.slug ? dbUrlMap[app.slug] : '';
+          const liveHref = dbBase ? `${dbBase}${app.suffix || ''}` : app.url;
           if (isCurrent) {
             return (
               <span key={app.key} className="vc-skycs-rail-btn active" title={app.label} aria-current="page">
@@ -220,7 +248,7 @@ export function VinaAppRail({
             );
           }
           return (
-            <a key={app.key} className="vc-skycs-rail-btn" href={app.url} title={app.label} aria-label={app.label}>
+            <a key={app.key} className="vc-skycs-rail-btn" href={liveHref} title={app.label} aria-label={app.label}>
               <RailIcon name={app.key} size={18} />
               <span className="vc-skycs-rail-lbl">{app.short}</span>
             </a>
@@ -246,7 +274,7 @@ export function VinaAppRail({
 
         <a
           className="vc-skycs-rail-btn"
-          href="https://minisso.onrender.com/org-chart"
+          href={`${SSO_ORIGIN}/org-chart`}
           title="Sơ đồ Tổ chức & Logo Công ty (MiniSSO)"
           aria-label="Sơ đồ Tổ chức"
         >
@@ -333,12 +361,12 @@ export function VinaAppRail({
           </div>
           <div className="vc-rail-session-info">
             <div><strong>Tổ chức:</strong> {companyName}</div>
-            <div><strong>Cơ chế bảo vệ:</strong> OIDC RS256 · Phiên bền vững 72h</div>
+            <div><strong>Cơ chế bảo vệ:</strong> Đăng nhập một lần (SSO) an toàn · Phiên 72h</div>
           </div>
           <div className="vc-rail-session-actions">
-            <a className="vc-btn vc-btn-primary" href="https://minisso.onrender.com/users">Đổi ảnh đại diện & Hồ sơ</a>
-            <a className="vc-btn" href="https://minisso.onrender.com/org-chart">Sơ đồ Tổ chức & Logo</a>
-            <a className="vc-btn" href="https://minisso.onrender.com/portal">Mở Cổng 39 Ứng dụng</a>
+            <a className="vc-btn vc-btn-primary" href={`${SSO_ORIGIN}/users`}>Đổi ảnh đại diện & Hồ sơ</a>
+            <a className="vc-btn" href={`${SSO_ORIGIN}/org-chart`}>Sơ đồ Tổ chức & Logo</a>
+            <a className="vc-btn" href={`${SSO_ORIGIN}/portal`}>Mở Cổng 39 Ứng dụng</a>
           </div>
         </div>
       )}

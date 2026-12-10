@@ -4,9 +4,12 @@ import { BrowserRouter } from 'react-router-dom'
 import './vinacore-ui/styles/vinacore-responsive.css'
 import App from './App.jsx'
 import './styles.css'
+import { VinaI18nProvider } from './vinacore-ui/index.js'
 
 createRoot(document.getElementById('root')).render(
-  <BrowserRouter>
-    <App />
-  </BrowserRouter>
+  <VinaI18nProvider>
+    <BrowserRouter>
+      <App />
+    </BrowserRouter>
+  </VinaI18nProvider>
 )

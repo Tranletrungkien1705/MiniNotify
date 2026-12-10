@@ -64,7 +64,7 @@ export function Dashboard() {
     {
       id: 'b1', stepNo: 1, phase: 'input',
       title: 'Tổ chức & Nhà cung cấp ZNS/SMS/Email',
-      subtitle: 'Cấu hình Tenant API Key & SLA ZaloOA, SMSBrand, SMTP, FCM',
+      subtitle: 'Cấu hình khóa kết nối & cam kết chất lượng ZaloOA, SMSBrand, SMTP, FCM',
       role: 'Quản trị',
       count: `${meta.orgs} org · ${meta.providers.length} NCC`,
       status: 'ok',
