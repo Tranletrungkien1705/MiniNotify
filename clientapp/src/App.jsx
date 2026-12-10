@@ -2,7 +2,7 @@ import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { Routes, Route, NavLink, Outlet, useLocation, useNavigate } from 'react-router-dom'
 import { api } from './api'
 import { Icon, Modal } from './components/Ui'
-import { VinaCopilotDrawer, VinaPageExportProvider, useVinaPageExportContext } from './vinacore-ui/index.js'
+import { VinaAppRail, VinaCopilotDrawer,VinaPageExportProvider, useVinaPageExportContext } from './vinacore-ui/index.js'
 import { Dashboard, BiReports } from './pages/DashboardAndBi'
 import { Notifications, DlqWorkbench } from './pages/NotificationsAndDlq'
 import { Templates, RoutingRules } from './pages/TemplatesAndRouting'
@@ -271,7 +271,9 @@ function Layout({ orgState }) {
   }
 
   return (
-    <div className={`vc-shell ${sidebarCollapsed ? 'sidebar-collapsed' : ''}`}>
+    <div style={{ display: 'flex', alignItems: 'flex-start', width: '100%' }}>
+    <VinaAppRail activeKey="CSKH" />
+    <div className={`vc-shell ${sidebarCollapsed ? 'sidebar-collapsed' : ''}`} style={{ flex: 1, minWidth: 0 }}>
       <header className="vc-topbar">
         <button type="button" className="mobile-menu-btn" aria-label="Mở menu" onClick={() => setMobileNavOpen(o => !o)}>
           <Icon name="menu" size={20} />
@@ -481,6 +483,7 @@ function Layout({ orgState }) {
           </div>
         </div>
       )}
+    </div>
     </div>
   )
 }
