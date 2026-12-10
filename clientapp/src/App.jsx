@@ -12,39 +12,39 @@ import { ProvidersPage, WebhooksPage } from './pages/ProvidersAndWebhooksPage'
 
 const MODULES = [
   {
-    key: 'overview', label: 'Tổng quan & BI', icon: 'dash', path: '/',
+    key: 'overview', label: 'Tổng quan & Báo cáo', icon: 'dash', path: '/',
     match: (p) => p === '/' || p.startsWith('/reports'),
     subs: [
-      { to: '/', label: 'Tổng quan Luồng Omnichannel', icon: 'dash', end: true, group: 'Tầng 4 · BI & OTP SLA (B7)' },
-      { to: '/reports', label: 'B7 · Phễu Giao tin, SLA & Cước', icon: 'bar', group: 'Tầng 4 · BI & OTP SLA (B7)' }
+      { to: '/', label: 'Tổng quan gửi tin', icon: 'dash', end: true, group: 'Báo cáo & Tổng quan' },
+      { to: '/reports', label: 'Báo cáo giao tin, cam kết & chi phí', icon: 'bar', group: 'Báo cáo & Tổng quan' }
     ]
   },
   {
-    key: 'catalog', label: 'Tổ chức & Mẫu tin', icon: 'tpl', path: '/providers',
+    key: 'catalog', label: 'Nhà cung cấp & Mẫu tin', icon: 'tpl', path: '/providers',
     match: (p) => p.startsWith('/providers') || p.startsWith('/templates') || p.startsWith('/masters'),
     subs: [
-      { to: '/providers', label: 'B1 · Tổ chức & NCC ZNS/SMS/Email', icon: 'shield', group: 'Tầng 1 · Hạ tầng & Mẫu tin (B1–B2)' },
-      { to: '/templates', label: 'B2 · Soạn Mẫu & Bảng giá Cước', icon: 'tpl', group: 'Tầng 1 · Hạ tầng & Mẫu tin (B1–B2)' },
-      { to: '/masters/orgs', label: 'Quản trị Tenant & API Keys', icon: 'org', group: 'Tầng 1 · Hạ tầng & Mẫu tin (B1–B2)' }
+      { to: '/providers', label: 'Nhà cung cấp Zalo/SMS/Email', icon: 'shield', group: 'Nhà cung cấp & Mẫu tin' },
+      { to: '/templates', label: 'Soạn mẫu tin & Bảng giá', icon: 'tpl', group: 'Nhà cung cấp & Mẫu tin' },
+      { to: '/masters/orgs', label: 'Quản lý tổ chức & Khóa API', icon: 'org', group: 'Nhà cung cấp & Mẫu tin' }
     ]
   },
   {
-    key: 'ops', label: 'Duyệt Mẫu & Outbox', icon: 'send', path: '/campaigns',
+    key: 'ops', label: 'Duyệt & Gửi tin', icon: 'send', path: '/campaigns',
     match: (p) => p.startsWith('/ab-tests') || p.startsWith('/campaigns') || p.startsWith('/send') || p.startsWith('/notifications'),
     subs: [
-      { to: '/ab-tests', label: 'B3 · Duyệt Mẫu 4 mắt & A/B Test', icon: 'flask', group: 'Tầng 2 · Kiểm soát & Outbox (B3–B4)' },
-      { to: '/campaigns', label: 'B4 · Chiến dịch & Audience', icon: 'clock', group: 'Tầng 2 · Kiểm soát & Outbox (B3–B4)' },
-      { to: '/send', label: 'Gửi Smart Routing & Batch', icon: 'send', group: 'Tầng 2 · Kiểm soát & Outbox (B3–B4)' },
-      { to: '/notifications', label: 'Nhật ký Hàng đợi Outbox', icon: 'list', group: 'Tầng 2 · Kiểm soát & Outbox (B3–B4)' }
+      { to: '/ab-tests', label: 'Duyệt mẫu & Thử nghiệm A/B', icon: 'flask', group: 'Duyệt, Chiến dịch & Gửi tin' },
+      { to: '/campaigns', label: 'Chiến dịch & Nhóm khách nhận', icon: 'clock', group: 'Duyệt, Chiến dịch & Gửi tin' },
+      { to: '/send', label: 'Gửi tin (đơn lẻ & hàng loạt)', icon: 'send', group: 'Duyệt, Chiến dịch & Gửi tin' },
+      { to: '/notifications', label: 'Nhật ký tin đã gửi', icon: 'list', group: 'Duyệt, Chiến dịch & Gửi tin' }
     ]
   },
   {
-    key: 'control', label: 'Fallback & DLQ', icon: 'dlq', path: '/dlq',
+    key: 'control', label: 'Định tuyến & Tin lỗi', icon: 'dlq', path: '/dlq',
     match: (p) => p.startsWith('/routing') || p.startsWith('/dlq') || p.startsWith('/webhooks'),
     subs: [
-      { to: '/routing', label: 'B5 · Auto-Fallback ZNS→SMS', icon: 'route', group: 'Tầng 3 · Định tuyến, DLQ & Cước (B5–B6)' },
-      { to: '/dlq', label: 'B6 · Hàng đợi Lỗi DLQ & Đối soát', icon: 'dlq', group: 'Tầng 3 · Định tuyến, DLQ & Cước (B5–B6)' },
-      { to: '/webhooks', label: 'Webhook HMAC-SHA256 & Replay', icon: 'hook', group: 'Tầng 3 · Định tuyến, DLQ & Cước (B5–B6)' }
+      { to: '/routing', label: 'Tự động đổi kênh khi gửi lỗi', icon: 'route', group: 'Định tuyến & Xử lý tin lỗi' },
+      { to: '/dlq', label: 'Tin gửi lỗi & Đối soát', icon: 'dlq', group: 'Định tuyến & Xử lý tin lỗi' },
+      { to: '/webhooks', label: 'Webhook & Gửi lại sự kiện', icon: 'hook', group: 'Định tuyến & Xử lý tin lỗi' }
     ]
   }
 ]
@@ -63,11 +63,7 @@ function Layout({ orgState }) {
   const nav = useNavigate()
   const [sidebarCollapsed, setSidebarCollapsed] = useState(false)
   const [ssoError, setSsoError] = useState(() => new URLSearchParams(window.location.search).get('sso_error') || '')
-  const [openGroups, setOpenGroups] = useState(() => {
-    const p = window.location.pathname
-    const hit = ALL_SUBS.find(s => p === s.to || (s.to !== '/' && p.startsWith(s.to))) || SIDEBAR_TIERS[0]
-    return { [hit.group]: true }
-  })
+  const [openGroups, setOpenGroups] = useState({})
   const [mobileNavOpen, setMobileNavOpen] = useState(false)
   const [subFilter, setSubFilter] = useState('')
   const [cmdOpen, setCmdOpen] = useState(false)
@@ -161,10 +157,6 @@ function Layout({ orgState }) {
   const activeSub = useMemo(() => ALL_SUBS.find(s => loc.pathname === s.to || (s.to !== '/' && loc.pathname.startsWith(s.to))) || activeMod.subs[0], [activeMod, loc.pathname])
 
   useEffect(() => {
-    if (activeSub?.group) setOpenGroups(prev => (prev[activeSub.group] ? prev : { ...prev, [activeSub.group]: true }))
-  }, [activeSub?.group, loc.pathname])
-
-  useEffect(() => {
     if (session.checked && !session.authenticated && !ssoError) {
       const base = session?.ssoLoginUrl || '/api/auth/sso/login'
       window.location.assign(`${base}?returnTo=${encodeURIComponent(window.location.pathname + window.location.search)}`)
@@ -188,18 +180,18 @@ function Layout({ orgState }) {
   const cmdItems = useMemo(() => {
     const all = [
       { label: 'Bảng điều khiển gửi thông báo', cat: 'Tổng quan', to: '/' },
-      { label: 'Báo cáo Delivery Rate & Cost BI', cat: 'BI Report', to: '/reports' },
-      { label: 'Chiến dịch Đa kênh & Phân khúc Audience', cat: 'Chiến dịch', to: '/campaigns' },
-      { label: 'Thử nghiệm A/B Mẫu tin & Conversion Uplift', cat: 'Tối ưu hóa', to: '/ab-tests' },
-      { label: 'Sức khỏe Nhà cung cấp SLA & Circuit Breaker', cat: 'Hạ tầng', to: '/providers' },
-      { label: 'Webhook HMAC-SHA256 Verify & Replay Studio', cat: 'Tích hợp', to: '/webhooks' },
-      { label: 'Nhật ký thông báo & Retry Logs', cat: 'Vận hành', to: '/notifications' },
-      { label: 'Dead-Letter Queue (DLQ) Workbench', cat: 'Vận hành', to: '/dlq' },
-      { label: 'Gửi thông minh Smart Routing (ZNS → SMS → Email)', cat: 'Vận hành', to: '/send' },
-      { label: 'Gửi hàng loạt (Audience Batch)', cat: 'Vận hành', to: '/send?mode=batch' },
-      { label: 'Mẫu thông báo, Phiên bản & Variable Tester', cat: 'Master Data', to: '/templates' },
-      { label: 'Luật định tuyến & Auto-Fallback', cat: 'Master Data', to: '/routing' },
-      { label: 'Quản trị Tổ chức (Multi-Tenant) & API Keys', cat: 'Master Data', to: '/masters/orgs' }
+      { label: 'Báo cáo tỉ lệ giao tin & chi phí', cat: 'Báo cáo', to: '/reports' },
+      { label: 'Chiến dịch & Nhóm khách nhận', cat: 'Chiến dịch', to: '/campaigns' },
+      { label: 'Thử nghiệm A/B mẫu tin', cat: 'Tối ưu hóa', to: '/ab-tests' },
+      { label: 'Tình trạng nhà cung cấp', cat: 'Hạ tầng', to: '/providers' },
+      { label: 'Webhook & Gửi lại sự kiện', cat: 'Tích hợp', to: '/webhooks' },
+      { label: 'Nhật ký thông báo & lần gửi lại', cat: 'Vận hành', to: '/notifications' },
+      { label: 'Tin gửi lỗi cần xử lý', cat: 'Vận hành', to: '/dlq' },
+      { label: 'Gửi thông minh (Zalo → SMS → Email)', cat: 'Vận hành', to: '/send' },
+      { label: 'Gửi hàng loạt', cat: 'Vận hành', to: '/send?mode=batch' },
+      { label: 'Mẫu thông báo & Thử biến', cat: 'Master Data', to: '/templates' },
+      { label: 'Luật định tuyến & Tự đổi kênh', cat: 'Master Data', to: '/routing' },
+      { label: 'Quản lý tổ chức & Khóa API', cat: 'Master Data', to: '/masters/orgs' }
     ]
     const q = cmdQ.trim().toLowerCase()
     return q ? all.filter(x => x.label.toLowerCase().includes(q) || x.cat.toLowerCase().includes(q)) : all
@@ -389,7 +381,7 @@ function Layout({ orgState }) {
                 <option value="Admin">Vai trò: Admin</option>
                 <option value="Guest">Vai trò: Guest</option>
               </select>
-              <button type="button" className="btn ghost sm" onClick={() => nav('/dlq')}><Icon name="dlq" size={14} /> DLQ</button>
+              <button type="button" className="btn ghost sm" onClick={() => nav('/dlq')}><Icon name="dlq" size={14} /> Tin lỗi</button>
               <button type="button" className="btn sm" onClick={() => nav('/send')}><Icon name="send" size={14} /> Gửi thông báo</button>
             </div>
           </div>
@@ -470,7 +462,7 @@ function Layout({ orgState }) {
           }}
         >
           <div className="modal cmd-modal">
-            <input autoFocus className="cmd-input" placeholder="Tìm nhật ký, DLQ, mẫu tin, định tuyến, BI..." value={cmdQ} onChange={e => setCmdQ(e.target.value)} />
+            <input autoFocus className="cmd-input" placeholder="Tìm nhật ký, tin lỗi, mẫu tin, định tuyến, báo cáo..." value={cmdQ} onChange={e => setCmdQ(e.target.value)} />
             <div className="cmd-list">
               {cmdItems.map((it, i) => (
                 <button key={i} type="button" className="cmd-item" onClick={() => { setCmdOpen(false); nav(it.to) }}>
