@@ -102,7 +102,7 @@ export function Dashboard() {
     },
     {
       id: 'b5', stepNo: 5, phase: 'process',
-      title: 'Auto-Fallback ZNS→SMS & Circuit Breaker',
+      title: 'Tự động chuyển ZNS→SMS & Ngắt kết nối tự động',
       subtitle: 'Ngắt mạch cầu dao 0ms khi NCC lỗi & tự động chuyển kênh dự phòng',
       role: 'Hệ thống',
       count: openCircuits > 0 ? `${openCircuits} Circuit mở` : `${meta.providers.length} Closed`,
@@ -123,7 +123,7 @@ export function Dashboard() {
     },
     {
       id: 'b7', stepNo: 7, phase: 'done',
-      title: 'Phễu Giao tin, OTP SLA & Chi phí',
+      title: 'Phễu Giao tin, OTP, Mục tiêu phản hồi & Chi phí',
       subtitle: 'Theo dõi Acceptance/Delivered, tỷ lệ cứu vãn & tiết kiệm ZNS',
       role: 'Quản lý',
       count: `${deliveryRate}% đạt`,
@@ -136,7 +136,7 @@ export function Dashboard() {
     <>
       <VinaWorkflowMap
         title="Bản đồ Luồng Thông báo Đa kênh & Outbox (7 Bước)"
-        subtitle="Lọc theo vai trò hoặc bấm vào từng bước để đi thẳng tới màn hình kiểm soát, A/B Test, Circuit Breaker hay Đối soát cước."
+        subtitle="Lọc theo vai trò hoặc bấm vào từng bước để đi thẳng tới màn hình kiểm soát, A/B Test, Ngắt kết nối tự động hay Đối soát cước."
         steps={workflowSteps}
         activeStepId="b1"
         onSelectStep={(step) => step?.to && nav(step.to)}
@@ -447,10 +447,10 @@ export function BiReports() {
       {(bi.providerSlaRows?.length > 0 || bi.campaignSummary) && (
         <div className="charts-grid">
           <div className="card">
-            <div className="card-header"><h2 className="card-title">Sức khỏe SLA Nhà cung cấp & Circuit Breaker</h2></div>
+            <div className="card-header"><h2 className="card-title">Sức khỏe Mục tiêu phản hồi Nhà cung cấp & Ngắt kết nối tự động</h2></div>
             <div className="table-wrap">
               <table>
-                <thead><tr><th>Nhà cung cấp</th><th>Kênh</th><th>Circuit</th><th className="right">Latency / SLA</th><th className="right">Thành công</th></tr></thead>
+                <thead><tr><th>Nhà cung cấp</th><th>Kênh</th><th>Ngắt kết nối</th><th className="right">Độ trễ / Mục tiêu phản hồi</th><th className="right">Thành công</th></tr></thead>
                 <tbody>
                   {(bi.providerSlaRows || []).map(p => (
                     <tr key={p.providerCode}>

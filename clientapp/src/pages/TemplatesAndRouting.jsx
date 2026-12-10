@@ -5,7 +5,7 @@ import { Badge, Drawer, Field, Flash, Icon, Modal, Pager } from '../components/U
 import { useVinaPageExport } from '../vinacore-ui/index.js'
 
 const CARRIER_RATES = [
-  { carrier: 'Zalo Cloud (ZNS)', channel: 'Zalo ZNS', tier: 'OTP / Xác thực COD', unitVnd: 220, sla: '< 1.2s · SLA 99.9%', note: 'Tiết kiệm ~70% so với SMS OTP Brandname' },
+  { carrier: 'Zalo Cloud (ZNS)', channel: 'Zalo ZNS', tier: 'OTP / Xác thực COD', unitVnd: 220, sla: '< 1.2s · Mục tiêu phản hồi 99.9%', note: 'Tiết kiệm ~70% so với SMS OTP Brandname' },
   { carrier: 'Zalo Cloud (ZNS)', channel: 'Zalo ZNS', tier: 'Giao dịch / Vận đơn', unitVnd: 300, sla: '< 1.8s · CTA Nút bấm', note: 'Hỗ trợ QR, theo dõi đơn hàng, đánh giá CSAT' },
   { carrier: 'Viettel Brandname', channel: 'SMS CSKH', tier: 'OTP / CSKH (160 ký tự)', unitVnd: 750, sla: '< 2.5s · 3 nhà mạng', note: 'Tự động Fallback khi khách không có Zalo' },
   { carrier: 'VNPT / MobiFone SMS', channel: 'SMS CSKH', tier: 'Tin nhắn Thương hiệu (QC/CSKH)', unitVnd: 820, sla: '< 3.0s · Chặn giờ im lặng', note: 'Tính thêm segment nếu vượt 160 GSM-7 / 70 Unicode' },
@@ -77,7 +77,7 @@ export function Templates() {
             { header: 'Kênh', key: 'channel', width: 14 },
             { header: 'Phân hạng', key: 'tier', width: 28 },
             { header: 'Đơn giá (VNĐ)', key: 'unitVnd', width: 15 },
-            { header: 'SLA & Cam kết', key: 'sla', width: 28 },
+            { header: 'Mục tiêu phản hồi & Cam kết', key: 'sla', width: 28 },
             { header: 'Ghi chú tối ưu', key: 'note', width: 42 }
           ],
           rows: CARRIER_RATES
@@ -111,7 +111,7 @@ export function Templates() {
             { header: 'Kênh', key: 'channel', width: 12 },
             { header: 'Phân hạng', key: 'tier', width: 24 },
             { header: 'Đơn giá (đ)', key: 'unitVnd', width: 12 },
-            { header: 'SLA', key: 'sla', width: 24 }
+            { header: 'Mục tiêu phản hồi', key: 'sla', width: 24 }
           ],
           rows: CARRIER_RATES
         })
@@ -178,7 +178,7 @@ export function Templates() {
 
           <div className="table-wrap">
             <table>
-              <thead><tr><th>Nhà cung cấp / Cổng</th><th>Kênh</th><th>Loại tin / Phân hạng</th><th className="right">Đơn giá / tin</th><th>SLA &amp; Cam kết</th><th>Ghi chú tối ưu</th></tr></thead>
+              <thead><tr><th>Nhà cung cấp / Cổng</th><th>Kênh</th><th>Loại tin / Phân hạng</th><th className="right">Đơn giá / tin</th><th>Mục tiêu phản hồi &amp; Cam kết</th><th>Ghi chú tối ưu</th></tr></thead>
               <tbody>
                 {CARRIER_RATES.map((r, i) => (
                   <tr key={i}>
