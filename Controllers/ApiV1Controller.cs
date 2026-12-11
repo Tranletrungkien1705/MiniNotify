@@ -128,6 +128,19 @@ public class ApiV1Controller(INotifyService svc, ICache cache, ITenantContext te
         return ok ? Ok(new { ok, msg }) : BadRequest(new { error = msg });
     }
 
+    [HttpGet("email/provider-status")]
+    public IActionResult EmailProviderStatus()
+    {
+        var st = svc.GetEmailProviderStatus();
+        return Ok(new
+        {
+            brevoConfigured = st.BrevoConfigured,
+            senderEmail = st.SenderEmail,
+            senderName = st.SenderName,
+            transport = st.Transport
+        });
+    }
+
     [HttpPost("send")]
     public async Task<IActionResult> Send([FromBody] SendReq r)
     {

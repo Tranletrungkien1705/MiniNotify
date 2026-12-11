@@ -139,7 +139,10 @@ public interface INotifyService
 
     string Render(string tpl, Dictionary<string, string> data);
     bool IsSafeWebhookUrl(string url, out string? reason);
+    EmailProviderStatus GetEmailProviderStatus();
 }
+
+public sealed record EmailProviderStatus(bool BrevoConfigured, string SenderEmail, string SenderName, string Transport);
 
 public sealed record BiChannelRow(
     string Channel,
@@ -189,7 +192,7 @@ public sealed record NotifyBiReport(
     BiAbUpliftSummary? AbUpliftSummary = null,
     List<BiProviderSlaRow>? ProviderSlaRows = null);
 
-public class NotifyService(AppDbContext db, ITenantContext? tenant = null) : INotifyService
+public class NotifyService(AppDbContext db, ITenantContext? tenant = null, IHttpClientFactory? httpClientFactory = null) : INotifyService
 {
     private static readonly Regex Ph = new(@"\{\{\s*(\w+)\s*\}\}", RegexOptions.Compiled);
     private static readonly Regex EmailRx = new(@"^[^@\s]+@[^@\s]+\.[^@\s]+$", RegexOptions.Compiled);
@@ -571,7 +574,7 @@ public class NotifyService(AppDbContext db, ITenantContext? tenant = null) : INo
                 continue;
             }
 
-            Dispatch(n, idx == 0 ? "Smart Route (Kênh chính)" : $"Auto-Fallback từ {Ui.Chan(chain[0]).text}");
+            await DispatchAsync(n, idx == 0 ? "Smart Route (Kênh chính)" : $"Auto-Fallback từ {Ui.Chan(chain[0]).text}");
             if (n.Status == NotiStatus.Sent)
             {
                 n.UnitCostVnd = analysis.EstimatedCostVnd;
@@ -688,7 +691,7 @@ public class NotifyService(AppDbContext db, ITenantContext? tenant = null) : INo
         };
         db.Notifications.Add(n);
         await db.SaveChangesAsync();
-        Dispatch(n, "Gửi lần đầu");
+        await DispatchAsync(n, "Gửi lần đầu");
         if (n.Status == NotiStatus.Sent) n.UnitCostVnd = analysis.EstimatedCostVnd;
         await db.SaveChangesAsync();
         return new(n.Status != NotiStatus.Failed, n.Status == NotiStatus.Failed ? n.Error ?? "Gửi thất bại" : "Đã gửi.", n.Id, n.Status.ToString());
@@ -704,8 +707,39 @@ public class NotifyService(AppDbContext db, ITenantContext? tenant = null) : INo
         _ => "?"
     };
 
+    public EmailProviderStatus GetEmailProviderStatus()
+    {
+        var (apiKey, senderEmail, senderName) = ResolveBrevoConfig();
+        return new EmailProviderStatus(
+            BrevoConfigured: !string.IsNullOrWhiteSpace(apiKey),
+            SenderEmail: senderEmail,
+            SenderName: senderName,
+            Transport: "Brevo HTTPS API v3 (port 443)");
+    }
+
+    private static (string? ApiKey, string SenderEmail, string SenderName) ResolveBrevoConfig()
+    {
+        var apiKey = Environment.GetEnvironmentVariable("BREVO_API_KEY")?.Trim();
+        if (string.IsNullOrWhiteSpace(apiKey))
+        {
+            var smtpPass = Environment.GetEnvironmentVariable("SMTP_PASS")?.Trim();
+            if (!string.IsNullOrWhiteSpace(smtpPass) && smtpPass.StartsWith("xkeysib-", StringComparison.OrdinalIgnoreCase))
+                apiKey = smtpPass;
+        }
+        var senderEmail = Environment.GetEnvironmentVariable("BREVO_SENDER_EMAIL")?.Trim();
+        if (string.IsNullOrWhiteSpace(senderEmail))
+            senderEmail = Environment.GetEnvironmentVariable("SMTP_FROM")?.Trim();
+        if (string.IsNullOrWhiteSpace(senderEmail))
+            senderEmail = "noreply@vinacore.local";
+        var senderName = Environment.GetEnvironmentVariable("BREVO_SENDER_NAME")?.Trim();
+        if (string.IsNullOrWhiteSpace(senderName))
+            senderName = "MiniNotify Hub";
+        return (string.IsNullOrWhiteSpace(apiKey) ? null : apiKey, senderEmail, senderName);
+    }
+
     // Validate địa chỉ / URL SSRF-safe theo kênh → Sent / Failed + ghi nhật ký thử lại.
-    private void Dispatch(Notification n, string action)
+    // Khi BREVO_API_KEY được cấu hình trên môi trường, gửi Email thực tế qua Brevo HTTPS API v3 (port 443, tránh cổng SMTP bị chặn trên Render Free).
+    private async Task DispatchAsync(Notification n, string action)
     {
         n.Provider = ProviderFor(n.Channel);
         string? err = n.Channel switch
@@ -717,6 +751,42 @@ public class NotifyService(AppDbContext db, ITenantContext? tenant = null) : INo
             _ => "Kênh không hỗ trợ"
         };
         if (string.IsNullOrEmpty(n.Body)) err ??= "Nội dung rỗng";
+
+        if (err == null && n.Channel == Channel.Email)
+        {
+            var (brevoKey, senderEmail, senderName) = ResolveBrevoConfig();
+            if (!string.IsNullOrWhiteSpace(brevoKey) && httpClientFactory != null)
+            {
+                n.Provider = "BrevoAPI";
+                var (ok, brevoCode, brevoDetail) = await SendEmailViaBrevoAsync(brevoKey, senderEmail, senderName, n.ToAddress, n.Subject, n.Body);
+                if (ok)
+                {
+                    var analysis = AnalyzeMessage(n.Channel, n.Body);
+                    n.SegmentsCount = analysis.Segments;
+                    n.UnitCostVnd = analysis.EstimatedCostVnd;
+                    n.Status = NotiStatus.Sent;
+                    n.ResultCode = brevoCode;
+                    n.SentAt = DateTime.UtcNow;
+                    n.Error = null;
+                    n.IsDeadLetter = false;
+                    AppendLog(n, action, "Sent", brevoCode, brevoDetail);
+                    return;
+                }
+                err = brevoDetail;
+                n.Status = NotiStatus.Failed;
+                n.ResultCode = brevoCode;
+                n.Error = err;
+                n.UnitCostVnd = 0m;
+                if (n.RetryCount >= n.MaxRetries)
+                {
+                    n.IsDeadLetter = true;
+                    n.DlqReason = err;
+                }
+                AppendLog(n, action, "Failed", brevoCode, err);
+                return;
+            }
+        }
+
         if (err == null)
         {
             var analysis = AnalyzeMessage(n.Channel, n.Body);
@@ -744,13 +814,48 @@ public class NotifyService(AppDbContext db, ITenantContext? tenant = null) : INo
         }
     }
 
+    private async Task<(bool Ok, string Code, string Detail)> SendEmailViaBrevoAsync(
+        string apiKey, string senderEmail, string senderName, string toEmail, string subject, string body)
+    {
+        try
+        {
+            var client = httpClientFactory!.CreateClient();
+            client.Timeout = TimeSpan.FromSeconds(15);
+            using var msg = new HttpRequestMessage(HttpMethod.Post, "https://api.brevo.com/v3/smtp/email");
+            msg.Headers.Add("api-key", apiKey);
+            var cleanSubject = (string.IsNullOrWhiteSpace(subject) ? "Thông báo từ MiniNotify Hub" : subject)
+                .Replace("\r", string.Empty).Replace("\n", string.Empty);
+            var isHtml = body.Contains('<') && body.Contains('>');
+            var htmlContent = isHtml ? body : $"<div style='font-family:sans-serif;line-height:1.6'>{WebUtility.HtmlEncode(body).Replace("\n", "<br/>")}</div>";
+            var payload = new
+            {
+                sender = new { name = senderName, email = senderEmail },
+                to = new[] { new { email = toEmail } },
+                subject = cleanSubject,
+                htmlContent
+            };
+            msg.Content = new StringContent(JsonSerializer.Serialize(payload), Encoding.UTF8, "application/json");
+            using var resp = await client.SendAsync(msg);
+            var codeStr = ((int)resp.StatusCode).ToString();
+            if (resp.IsSuccessStatusCode)
+                return (true, codeStr, "Brevo HTTPS API v3 đã tiếp nhận");
+            var respBody = await resp.Content.ReadAsStringAsync();
+            var snippet = respBody.Length > 180 ? respBody[..180] : respBody;
+            return (false, codeStr, $"Brevo HTTP {codeStr}: {snippet}");
+        }
+        catch (Exception ex)
+        {
+            return (false, "502", $"Brevo HTTPS error: {ex.Message}");
+        }
+    }
+
     public async Task<(bool ok, string msg)> RetryAsync(int id)
     {
         var n = await db.Notifications.FirstOrDefaultAsync(x => x.Id == id);
         if (n == null) return (false, "Không tìm thấy.");
         if (n.Status != NotiStatus.Failed) return (false, "Chỉ gửi lại được thông báo thất bại.");
         n.RetryCount++;
-        Dispatch(n, $"Gửi lại lần #{n.RetryCount}");
+        await DispatchAsync(n, $"Gửi lại lần #{n.RetryCount}");
         await db.SaveChangesAsync();
         return n.Status != NotiStatus.Failed ? (true, "Đã gửi lại thành công.") : (false, "Gửi lại vẫn thất bại: " + n.Error);
     }
@@ -806,7 +911,7 @@ public class NotifyService(AppDbContext db, ITenantContext? tenant = null) : INo
         n.DlqResolvedAt = null;
         n.DlqReason = null;
         n.RetryCount++;
-        Dispatch(n, $"Requeue từ DLQ (#{n.RetryCount})");
+        await DispatchAsync(n, $"Requeue từ DLQ (#{n.RetryCount})");
         if (n.Status == NotiStatus.Failed)
         {
             n.IsDeadLetter = true;
@@ -1297,7 +1402,7 @@ public class NotifyService(AppDbContext db, ITenantContext? tenant = null) : INo
             };
             db.Notifications.Add(n);
             await db.SaveChangesAsync();
-            Dispatch(n, $"Chiến dịch {ex.Code}");
+            await DispatchAsync(n, $"Chiến dịch {ex.Code}");
             if (n.Status == NotiStatus.Sent) { sent++; actualCost += n.UnitCostVnd; }
             else failed++;
             await db.SaveChangesAsync();
