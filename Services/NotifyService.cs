@@ -710,11 +710,16 @@ public class NotifyService(AppDbContext db, ITenantContext? tenant = null, IHttp
     public EmailProviderStatus GetEmailProviderStatus()
     {
         var (apiKey, senderEmail, senderName) = ResolveBrevoConfig();
+        var edgeRelay = Environment.GetEnvironmentVariable("EDGE_EMAIL_RELAY_URL")?.Trim();
+        var configured = !string.IsNullOrWhiteSpace(apiKey) || !string.IsNullOrWhiteSpace(edgeRelay);
+        var transport = !string.IsNullOrWhiteSpace(apiKey)
+            ? "Brevo HTTPS API v3 (port 443)"
+            : (!string.IsNullOrWhiteSpace(edgeRelay) ? "Cloudflare Edge Relay -> Brevo v3 (HTTPS 443)" : "Chưa cấu hình");
         return new EmailProviderStatus(
-            BrevoConfigured: !string.IsNullOrWhiteSpace(apiKey),
+            BrevoConfigured: configured,
             SenderEmail: senderEmail,
             SenderName: senderName,
-            Transport: "Brevo HTTPS API v3 (port 443)");
+            Transport: transport);
     }
 
     private static (string? ApiKey, string SenderEmail, string SenderName) ResolveBrevoConfig()
@@ -755,10 +760,13 @@ public class NotifyService(AppDbContext db, ITenantContext? tenant = null, IHttp
         if (err == null && n.Channel == Channel.Email)
         {
             var (brevoKey, senderEmail, senderName) = ResolveBrevoConfig();
-            if (!string.IsNullOrWhiteSpace(brevoKey) && httpClientFactory != null)
+            var edgeRelayUrl = Environment.GetEnvironmentVariable("EDGE_EMAIL_RELAY_URL")?.Trim();
+            if ((!string.IsNullOrWhiteSpace(brevoKey) || !string.IsNullOrWhiteSpace(edgeRelayUrl)) && httpClientFactory != null)
             {
-                n.Provider = "BrevoAPI";
-                var (ok, brevoCode, brevoDetail) = await SendEmailViaBrevoAsync(brevoKey, senderEmail, senderName, n.ToAddress, n.Subject, n.Body);
+                n.Provider = !string.IsNullOrWhiteSpace(brevoKey) ? "BrevoAPI" : "CloudflareEdge-Brevo";
+                var (ok, brevoCode, brevoDetail) = !string.IsNullOrWhiteSpace(brevoKey)
+                    ? await SendEmailViaBrevoAsync(brevoKey, senderEmail, senderName, n.ToAddress, n.Subject, n.Body)
+                    : await SendEmailViaCloudflareEdgeAsync(edgeRelayUrl!, senderName, n.ToAddress, n.Subject, n.Body);
                 if (ok)
                 {
                     var analysis = AnalyzeMessage(n.Channel, n.Body);
@@ -811,6 +819,44 @@ public class NotifyService(AppDbContext db, ITenantContext? tenant = null, IHttp
                 n.DlqReason = err;
             }
             AppendLog(n, action, "Failed", "400", err);
+        }
+    }
+
+    private async Task<(bool Ok, string Code, string Detail)> SendEmailViaCloudflareEdgeAsync(
+        string relayUrl, string senderName, string toEmail, string subject, string body)
+    {
+        try
+        {
+            var client = httpClientFactory!.CreateClient();
+            client.Timeout = TimeSpan.FromSeconds(15);
+            using var msg = new HttpRequestMessage(HttpMethod.Post, relayUrl);
+            msg.Headers.Add("X-VinaCore-App", "MiniNotify");
+            var relayToken = Environment.GetEnvironmentVariable("EDGE_EMAIL_RELAY_TOKEN")?.Trim();
+            if (!string.IsNullOrWhiteSpace(relayToken))
+                msg.Headers.Add("X-VinaCore-Email-Token", relayToken);
+            var cleanSubject = (string.IsNullOrWhiteSpace(subject) ? "Thông báo từ MiniNotify Hub" : subject)
+                .Replace("\r", string.Empty).Replace("\n", string.Empty);
+            var isHtml = body.Contains('<') && body.Contains('>');
+            var htmlContent = isHtml ? body : $"<div style='font-family:sans-serif;line-height:1.6'>{WebUtility.HtmlEncode(body).Replace("\n", "<br/>")}</div>";
+            var payload = new
+            {
+                fromName = senderName,
+                to = new[] { new { email = toEmail } },
+                subject = cleanSubject,
+                htmlContent
+            };
+            msg.Content = new StringContent(JsonSerializer.Serialize(payload), Encoding.UTF8, "application/json");
+            using var resp = await client.SendAsync(msg);
+            var codeStr = ((int)resp.StatusCode).ToString();
+            if (resp.IsSuccessStatusCode)
+                return (true, codeStr, "Cloudflare Edge Relay -> Brevo v3 đã tiếp nhận");
+            var respBody = await resp.Content.ReadAsStringAsync();
+            var snippet = respBody.Length > 180 ? respBody[..180] : respBody;
+            return (false, codeStr, $"Edge Email HTTP {codeStr}: {snippet}");
+        }
+        catch (Exception ex)
+        {
+            return (false, "502", $"Edge Email error: {ex.Message}");
         }
     }
 
