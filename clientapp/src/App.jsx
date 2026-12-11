@@ -2,7 +2,7 @@ import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { Routes, Route, NavLink, Outlet, useLocation, useNavigate } from 'react-router-dom'
 import { api } from './api'
 import { Icon, Modal } from './components/Ui'
-import { VinaAppRail, VinaCopilotDrawer,VinaPageExportProvider, useVinaPageExportContext, VinaLanguageSwitcher } from './vinacore-ui/index.js'
+import { VinaAppSwitcherButton, VinaNotifBell, VinaRowDetailHost, VinaCopilotDrawer, VinaPageExportProvider, useVinaPageExportContext, VinaLanguageSwitcher } from './vinacore-ui/index.js'
 import { Dashboard, BiReports } from './pages/DashboardAndBi'
 import { Notifications, DlqWorkbench } from './pages/NotificationsAndDlq'
 import { Templates, RoutingRules } from './pages/TemplatesAndRouting'
@@ -263,31 +263,41 @@ function Layout({ orgState }) {
   }
 
   return (
-    <div style={{ display: 'flex', alignItems: 'flex-start', width: '100%' }}>
-    <VinaAppRail activeKey="CSKH" />
-    <div className={`vc-shell ${sidebarCollapsed ? 'sidebar-collapsed' : ''}`} style={{ flex: 1, minWidth: 0 }}>
+    <div className={`vc-shell ${sidebarCollapsed ? 'sidebar-collapsed' : ''}`}>
+      <VinaRowDetailHost />
       <header className="vc-topbar">
-        <button type="button" className="mobile-menu-btn" aria-label="Mở menu" onClick={() => setMobileNavOpen(o => !o)}>
-          <Icon name="menu" size={20} />
-        </button>
-        <button type="button" className="vc-top-btn vc-sidebar-toggle" aria-label="Thu gọn menu" aria-pressed={sidebarCollapsed} onClick={() => setSidebarCollapsed(c => !c)}>
-          {sidebarCollapsed ? '☰' : '⇄'}
-        </button>
-        <div className="vc-brand" onClick={() => nav('/')}>
-          <div className="vc-brand-mark"><Icon name="brand" size={18} /></div>
-          <div>
-            <div className="vc-brand-name">MiniNotify</div>
-            <div className="vc-brand-sub">Omnichannel Hub</div>
+        <div className="vc-topbar-left">
+          <button type="button" className="mobile-menu-btn" aria-label="Mở menu" aria-expanded={mobileNavOpen} onClick={() => setMobileNavOpen(o => !o)}>
+            <Icon name="menu" size={20} />
+          </button>
+          <button
+            type="button"
+            className="vc-tb-btn vc-tb-icon vc-sidebar-toggle"
+            title={sidebarCollapsed ? 'Mở rộng menu trái' : 'Thu gọn menu trái'}
+            aria-label={sidebarCollapsed ? 'Mở rộng menu trái' : 'Thu gọn menu trái'}
+            aria-pressed={sidebarCollapsed}
+            onClick={() => setSidebarCollapsed(c => !c)}
+          >
+            <Icon name={sidebarCollapsed ? 'panelLeftOpen' : 'panelLeftClose'} size={17} />
+          </button>
+          <VinaAppSwitcherButton />
+          <div className="vc-brand" onClick={() => nav('/')}>
+            <div className="vc-brand-mark"><Icon name="brand" size={18} /></div>
+            <div>
+              <div className="vc-brand-name">MiniNotify</div>
+              <div className="vc-brand-sub">Omnichannel Hub</div>
+            </div>
+          </div>
+
+          <div className="vc-top-context">
+            <span className="vc-top-context-group">{activeMod.label}</span>
+            <span className="vc-top-context-sep" aria-hidden="true">/</span>
+            <strong>{activeSub?.label}</strong>
           </div>
         </div>
 
-        <div className="vc-top-context">
-          <span className="vc-top-context-group">{activeMod.label}</span>
-          <span style={{ color: 'rgba(255,255,255,0.45)' }}>/</span>
-          <strong>{activeSub?.label}</strong>
-        </div>
-
         <div className="vc-top-right">
+          <VinaNotifBell />
           <VinaLanguageSwitcher />
           {orgState.items?.length > 0 && (
             <select
@@ -306,7 +316,7 @@ function Layout({ orgState }) {
             {session.tenant ? `[${session.tenant}] ` : ''}{session.name || session.email || 'Tài khoản'}
           </button>
           <button type="button" className="vc-top-btn" onClick={handleLogout}>
-            Đăng xuất
+            <Icon name="logout" size={14} /> <span>Đăng xuất</span>
           </button>
         </div>
       </header>
@@ -317,10 +327,10 @@ function Layout({ orgState }) {
           <div className="vc-sidebar-head">
             <span className="vc-sidebar-title">Danh mục &amp; Nghiệp vụ</span>
             <button type="button" className="vc-collapse-btn" onClick={() => setSidebarCollapsed(c => !c)} aria-label="Thu gọn menu">
-              {sidebarCollapsed ? '☰' : '⇄'}
+              <Icon name={sidebarCollapsed ? 'panelLeftOpen' : 'panelLeftClose'} size={15} />
             </button>
             <button type="button" className="vc-sidebar-close" aria-label="Đóng menu" onClick={() => setMobileNavOpen(false)}>
-              ✕
+              <Icon name="close" size={15} />
             </button>
           </div>
           <div className="vc-sidebar-search">
@@ -332,8 +342,10 @@ function Layout({ orgState }) {
               return (
                 <div key={g.group} className="vc-nav-section">
                   <button type="button" className="vc-nav-group vc-nav-group-btn" aria-expanded={isOpen} onClick={() => toggleGroup(g.group)}>
-                    <span>{g.group}</span>
-                    <span aria-hidden="true">{isOpen ? '▾' : '▸'}</span>
+                    <span className="vc-nav-group-label">{g.group}</span>
+                    <span className="vc-nav-group-chev" aria-hidden="true">
+                      <Icon name={isOpen ? 'chevronDown' : 'chevronRight'} size={15} />
+                    </span>
                   </button>
                   {isOpen && g.items.map(s => (
                     <NavLink key={s.to} to={s.to} end={s.end} onClick={() => setMobileNavOpen(false)} className={({ isActive }) => `vc-sublink ${isActive ? 'active' : ''}`}>
@@ -476,7 +488,6 @@ function Layout({ orgState }) {
           </div>
         </div>
       )}
-    </div>
     </div>
   )
 }
