@@ -35,7 +35,7 @@ builder.Services.AddScoped<INotifyService, NotifyService>();
 builder.Services.AddScoped<INotifyExportService, NotifyExportService>();
 builder.Services.AddMiniNotifyVinaPlatform(conn);
 builder.Services.AddHttpClient();
-var ssoAuthority = Environment.GetEnvironmentVariable("SSO_AUTHORITY") ?? "https://minisso.onrender.com";
+var ssoAuthority = Environment.GetEnvironmentVariable("SSO_AUTHORITY") ?? "https://minisso-pw2f.onrender.com";
 var ssoClientSecret = Environment.GetEnvironmentVariable("SSO_CLIENT_SECRET") ?? "";
 
 static HttpContext? ResolveHttpContext(object? resource) => resource switch
