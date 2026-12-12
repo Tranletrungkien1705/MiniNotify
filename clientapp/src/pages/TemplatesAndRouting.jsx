@@ -32,6 +32,7 @@ export function Templates() {
   const [channel, setChannel] = useState('')
   const [page, setPage] = useState(1)
   const [pageSize, setPageSize] = useState(15)
+  const [edit, setEdit] = useState(null)
   const [msg, setMsg] = useState(null)
 
   const load = async () => {
@@ -270,6 +271,7 @@ export function RoutingRules() {
   const [q, setQ] = useState('')
   const [page, setPage] = useState(1)
   const [pageSize, setPageSize] = useState(15)
+  const [edit, setEdit] = useState(null)
   const [msg, setMsg] = useState(null)
 
   const load = async () => {
