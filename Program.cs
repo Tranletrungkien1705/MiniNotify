@@ -146,6 +146,7 @@ else
 app.UseFleetObs();
 FleetObs.ReportLicense(ssoAuthority, "mininotify");
 app.UseCors();
+app.UseVinaSsoSilentRefresh();
 app.UseAuthentication();
 
 // Resolve tenant from X-Api-Key (must run before authorization so a valid key satisfies the policy).
@@ -202,7 +203,7 @@ app.MapGet("/api/summary", async (INotifyService svc) =>
     return Results.Ok(new { total = d.Total, sent = d.Sent, delivered = d.Delivered, failed = d.Failed });
 });
 
-// API gửi thông báo — theo mẫu + data, hoặc trực tiếp.
+// API gá»­i thĂ´ng bĂ¡o â€” theo máº«u + data, hoáº·c trá»±c tiáº¿p.
 app.MapPost("/api/send", async (SendDto dto, INotifyService svc) =>
 {
     SendResult r;
@@ -210,11 +211,11 @@ app.MapPost("/api/send", async (SendDto dto, INotifyService svc) =>
         r = await svc.SendByTemplateAsync(dto.TemplateCode!, dto.To ?? "", dto.Data ?? new());
     else if (Enum.TryParse<Channel>(dto.Channel, true, out var ch))
         r = await svc.SendDirectAsync(ch, dto.To ?? "", dto.Subject ?? "", dto.Body ?? "");
-    else return Results.BadRequest(new { error = "Cần templateCode hoặc channel hợp lệ." });
+    else return Results.BadRequest(new { error = "Cáº§n templateCode hoáº·c channel há»£p lá»‡." });
     return r.ok ? Results.Ok(new { id = r.id, status = r.status }) : Results.BadRequest(new { id = r.id, status = r.status, error = r.msg });
 });
 
-// Webhook nhà cung cấp báo đã đến người nhận.
+// Webhook nhĂ  cung cáº¥p bĂ¡o Ä‘Ă£ Ä‘áº¿n ngÆ°á»i nháº­n.
 app.MapPost("/api/delivery/callback", async (DeliveryDto dto, INotifyService svc) =>
 {
     var (ok, msg) = await svc.MarkDeliveredAsync(dto.Id);
@@ -223,7 +224,7 @@ app.MapPost("/api/delivery/callback", async (DeliveryDto dto, INotifyService svc
 
 app.MapPost("/api/orgs/register", async (RegisterOrgDto dto, AppDbContext db) =>
 {
-    if (string.IsNullOrWhiteSpace(dto.Name)) return Results.BadRequest(new { error = "Cần Name." });
+    if (string.IsNullOrWhiteSpace(dto.Name)) return Results.BadRequest(new { error = "Cáº§n Name." });
     var org = new Org
     {
         Code = "ORG-" + Guid.NewGuid().ToString("N")[..4].ToUpperInvariant(),
@@ -235,10 +236,10 @@ app.MapPost("/api/orgs/register", async (RegisterOrgDto dto, AppDbContext db) =>
     return Results.Ok(new { orgId = org.Id, apiKey = org.ApiKey });
 });
 
-// Import mẫu thông báo (dedupe theo Code)
+// Import máº«u thĂ´ng bĂ¡o (dedupe theo Code)
 app.MapPost("/api/import/templates", async (List<ImportTemplateDto> rows, AppDbContext db, ITenantContext tc) =>
 {
-    if (rows == null || rows.Count == 0) return Results.BadRequest(new { error = "Không có dữ liệu." });
+    if (rows == null || rows.Count == 0) return Results.BadRequest(new { error = "KhĂ´ng cĂ³ dá»¯ liá»‡u." });
     int added = 0, skipped = 0;
     var orgId = tc.OrgId;
     var existCodes = db.Templates.Where(t => t.OrgId == orgId).Select(t => t.Code).ToHashSet();
@@ -258,10 +259,10 @@ app.MapPost("/api/import/templates", async (List<ImportTemplateDto> rows, AppDbC
     return Results.Ok(new { added, skipped, total = added + skipped });
 });
 
-// Import lịch sử thông báo
+// Import lá»‹ch sá»­ thĂ´ng bĂ¡o
 app.MapPost("/api/import/notifications", async (List<ImportNotifDto> rows, AppDbContext db, ITenantContext tc) =>
 {
-    if (rows == null || rows.Count == 0) return Results.BadRequest(new { error = "Không có dữ liệu." });
+    if (rows == null || rows.Count == 0) return Results.BadRequest(new { error = "KhĂ´ng cĂ³ dá»¯ liá»‡u." });
     int added = 0;
     var orgId = tc.OrgId;
     foreach (var row in rows)
@@ -286,9 +287,9 @@ app.MapPost("/api/v1/auth/workspace-session", (
     HttpContext http,
     IDataProtectionProvider dp) =>
 {
-    var role = string.IsNullOrWhiteSpace(req.Role) ? "Vận hành ZNS/SMS/Email" : req.Role.Trim();
+    var role = string.IsNullOrWhiteSpace(req.Role) ? "Váº­n hĂ nh ZNS/SMS/Email" : req.Role.Trim();
     var userId = string.IsNullOrWhiteSpace(req.UserId) ? $"notify-{role.ToLowerInvariant().Replace(" ", "-").Replace("/", "-")}" : req.UserId.Trim();
-    var fullName = string.IsNullOrWhiteSpace(req.FullName) ? $"Chuyên viên {role}" : req.FullName.Trim();
+    var fullName = string.IsNullOrWhiteSpace(req.FullName) ? $"ChuyĂªn viĂªn {role}" : req.FullName.Trim();
     var token = NotifyActorAuth.ProtectSessionCookie(dp, userId, req.Email, fullName, role);
     http.Response.Cookies.Append(NotifyActorAuth.SessionCookieName, token, new CookieOptions
     {
