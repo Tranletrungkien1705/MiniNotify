@@ -126,21 +126,25 @@ public sealed class CopilotAndConsentTests
     {
         await using var host = await PlatformTestHost.CreateAsync();
 
-        // 1. Guest can inspect provider SLA & circuit status, but is blocked from ZNS BI, DLQ, and test dispatch
+        // 1. Unauthenticated Guest receives 0 tools in meta and 401 Unauthorized on chat
         var meta = await host.Client.GetFromJsonAsync<JsonElement>("/api/v1/copilot/meta");
         Assert.Equal("NotifyCopilot", meta.GetProperty("persona").GetProperty("botName").GetString());
+        Assert.Equal(0, meta.GetProperty("allowedTools").GetArrayLength());
 
+        var guestSlaBlocked = await host.Client.PostAsJsonAsync("/api/v1/copilot/chat", new { message = "Kiểm tra trạng thái Provider SLA và Circuit Breaker" });
+        Assert.Equal(HttpStatusCode.Unauthorized, guestSlaBlocked.StatusCode);
+
+        var guestDlqBlocked = await host.Client.PostAsJsonAsync("/api/v1/copilot/chat", new { message = "Danh sách tin nhắn lỗi trong Dead-Letter Queue DLQ" });
+        Assert.Equal(HttpStatusCode.Unauthorized, guestDlqBlocked.StatusCode);
+
+        // 2. Marketing can inspect provider SLA & view ZNS cost savings BI, but blocked from DLQ & send_test_notification_draft!
+        await host.Client.PostAsJsonAsync("/api/v1/auth/workspace-session", new WorkspaceReq("mkt-01", "Marketing"));
         var sla = await host.Client.PostAsJsonAsync("/api/v1/copilot/chat", new { message = "Kiểm tra trạng thái Provider SLA và Circuit Breaker" });
         Assert.Equal(HttpStatusCode.OK, sla.StatusCode);
         var slaJson = await sla.Content.ReadFromJsonAsync<JsonElement>();
         Assert.Equal("get_provider_sla_and_circuit_status", slaJson.GetProperty("toolExecuted").GetString());
         Assert.True(slaJson.GetProperty("table").GetProperty("rows").GetArrayLength() > 0);
 
-        var guestDlqBlocked = await host.Client.PostAsJsonAsync("/api/v1/copilot/chat", new { message = "Danh sách tin nhắn lỗi trong Dead-Letter Queue DLQ" });
-        Assert.Equal(HttpStatusCode.Forbidden, guestDlqBlocked.StatusCode);
-
-        // 2. Marketing can view ZNS cost savings BI, but blocked from DLQ & send_test_notification_draft!
-        await host.Client.PostAsJsonAsync("/api/v1/auth/workspace-session", new WorkspaceReq("mkt-01", "Marketing"));
         var bi = await host.Client.PostAsJsonAsync("/api/v1/copilot/chat", new { message = "Báo cáo BI chi phí và mức tiết kiệm nhờ ZNS" });
         Assert.Equal(HttpStatusCode.OK, bi.StatusCode);
         Assert.Equal("get_zns_cost_savings_bi", (await bi.Content.ReadFromJsonAsync<JsonElement>()).GetProperty("toolExecuted").GetString());
