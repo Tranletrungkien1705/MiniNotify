@@ -1,7 +1,7 @@
 import React, { useEffect, useMemo, useState } from 'react'
 import { useNavigate, useSearchParams } from 'react-router-dom'
 import { api, CHANNELS, fmtDateTime, fmtVnd } from '../api'
-import { Badge, Drawer, Field, Flash, Icon, Modal, Pager } from '../components/Ui'
+import { Badge, Field, Flash, Icon, Modal, Pager } from '../components/Ui'
 import { useVinaPageExport } from '../vinacore-ui/index.js'
 
 const CARRIER_RATES = [
@@ -32,7 +32,6 @@ export function Templates() {
   const [channel, setChannel] = useState('')
   const [page, setPage] = useState(1)
   const [pageSize, setPageSize] = useState(15)
-  const [edit, setEdit] = useState(null)
   const [msg, setMsg] = useState(null)
 
   const load = async () => {
@@ -200,7 +199,7 @@ export function Templates() {
         <div className="card-header">
           <h1 className="card-title">Mẫu thông báo, Phiên bản & Live Variable Tester</h1>
           <div className="row" style={{ gap: 8 }}>
-            <button type="button" className="btn sm" onClick={() => setEdit({ id: 0, code: '', name: '', channel: 2, category: 'Transactional', subject: '', body: '', externalTemplateId: '', sampleDataJson: '{}', active: true })}>
+            <button type="button" className="btn sm" onClick={() => nav('/templates/new')}>
               <Icon name="plus" size={14} /> Thêm mẫu mới
             </button>
           </div>
@@ -220,7 +219,7 @@ export function Templates() {
           </div>
         </div>
 
-        <div className="table-wrap">
+        <div className="table-wrap" data-no-row-detail="true">
           <table>
             <colgroup>
               <col style={{ width: 175 }} />
@@ -230,14 +229,14 @@ export function Templates() {
               <col style={{ width: 70 }} />
               <col />
               <col style={{ width: 105 }} />
-              <col style={{ width: 52 }} />
+              <col style={{ width: 110 }} />
             </colgroup>
             <thead>
-              <tr><th>Mã mẫu</th><th>Tên mẫu</th><th>Kênh</th><th>Phân loại</th><th>Ver</th><th>Tiêu đề</th><th>Trạng thái</th><th></th></tr>
+              <tr><th>Mã mẫu</th><th>Tên mẫu</th><th>Kênh</th><th>Phân loại</th><th>Ver</th><th>Tiêu đề</th><th>Trạng thái</th><th className="right">Thao tác</th></tr>
             </thead>
             <tbody>
               {(paged.items || []).map(t => (
-                <tr key={t.id} className="clickable" onClick={() => setEdit(t)}>
+                <tr key={t.id} className="clickable" onClick={() => nav(`/templates/${t.id}`)}>
                   <td className="mono" style={{ fontWeight: 600 }}><span className="cell-ellipsis" title={t.code}>{t.code}</span></td>
                   <td><span className="cell-ellipsis" title={t.name}><strong>{t.name}</strong></span></td>
                   <td><span className="badge primary">{t.channelText}</span></td>
@@ -245,8 +244,11 @@ export function Templates() {
                   <td className="mono">v{t.version || 1}</td>
                   <td className="muted"><span className="cell-ellipsis" title={t.subject || t.body}>{t.subject || t.body}</span></td>
                   <td>{t.active ? <Badge text="Hoạt động" css="success" /> : <Badge text="Tạm tắt" css="secondary" />}</td>
-                  <td className="right">
-                    <button type="button" className="btn gray xs" title="Xóa" onClick={e => remove(e, t)}><Icon name="trash" size={12} /></button>
+                  <td className="right" onClick={e => e.stopPropagation()}>
+                    <div className="row" style={{ justifyContent: 'flex-end', gap: 5 }}>
+                      <button type="button" className="btn ghost xs" onClick={() => nav(`/templates/${t.id}`)}>Biên tập</button>
+                      <button type="button" className="btn gray xs" title="Xóa" onClick={e => remove(e, t)}><Icon name="trash" size={12} /></button>
+                    </div>
                   </td>
                 </tr>
               ))}
@@ -259,209 +261,7 @@ export function Templates() {
       </div>
       </>
       )}
-
-      {edit && (
-        <TemplateDrawer
-          t={edit}
-          onClose={() => setEdit(null)}
-          onSaved={(text) => { setEdit(null); setMsg({ ok: true, text: text || 'Đã lưu mẫu.' }); load() }}
-          onUse={(code) => { setEdit(null); nav(`/send?tpl=${encodeURIComponent(code)}`) }}
-        />
-      )}
     </>
-  )
-}
-
-function TemplateDrawer({ t, onClose, onSaved, onUse }) {
-  const [tab, setTab] = useState('edit')
-  const [f, setF] = useState({ ...t })
-  const [versions, setVersions] = useState([])
-  const [varValues, setVarValues] = useState(() => {
-    try { return JSON.parse(t.sampleDataJson || '{}') } catch { return {} }
-  })
-  const [previewRes, setPreviewRes] = useState(null)
-  const [err, setErr] = useState('')
-  const [okMsg, setOkMsg] = useState('')
-
-  const up = (k, v) => setF({ ...f, [k]: v })
-  const vars = useMemo(() =>
-    Array.from(new Set([...((f.subject || '') + ' ' + (f.body || '')).matchAll(/\{\{\s*(\w+)\s*\}\}/g)].map(m => m[1]))),
-  [f.subject, f.body])
-
-  const loadVersions = () => {
-    if (f.id > 0) api.templateVersions(f.id).then(r => setVersions(r.data || [])).catch(() => {})
-  }
-
-  const runPreview = async () => {
-    try {
-      setErr('')
-      const r = await api.previewTemplate(f.id || 0, {
-        id: f.id || 0,
-        channel: Number(f.channel),
-        subject: f.subject,
-        body: f.body,
-        data: varValues
-      })
-      setPreviewRes(r.data)
-    } catch (e) { setErr(e.message) }
-  }
-
-  useEffect(() => {
-    if (tab === 'preview') runPreview()
-    if (tab === 'versions') loadVersions()
-  }, [tab])
-
-  const save = async () => {
-    try {
-      setErr('')
-      if (!f.name.trim()) { setErr('Cần nhập tên mẫu.'); return }
-      const r = await api.saveTemplate({
-        ...f,
-        channel: Number(f.channel),
-        sampleDataJson: JSON.stringify(varValues)
-      })
-      onSaved(r.data?.msg)
-    } catch (e) { setErr(e.message) }
-  }
-
-  const publishVer = async (v) => {
-    try {
-      const r = await api.publishTemplateVersion(f.id, v.id)
-      setF(prev => ({ ...prev, subject: v.subject, body: v.body, version: v.version, active: true }))
-      setOkMsg(r.data.msg)
-      loadVersions()
-    } catch (e) { setErr(e.message) }
-  }
-
-  return (
-    <Drawer title={f.id ? `Mẫu ${f.code} (v${f.version || 1})` : 'Tạo mẫu thông báo mới'} subtitle={f.name || 'Cấu hình nội dung, Variable Tester & Phiên bản'} onClose={onClose}
-      footer={
-        <>
-          {f.id > 0 && <button type="button" className="btn ghost sm" onClick={() => onUse(f.code)}>Dùng mẫu này để gửi</button>}
-          <button type="button" className="btn sm" onClick={save}>Lưu mẫu thông báo</button>
-        </>
-      }>
-      <div className="tabs" style={{ marginBottom: 12 }}>
-        <button type="button" className={`tab-btn ${tab === 'edit' ? 'active' : ''}`} onClick={() => setTab('edit')}>Nội dung & Biến</button>
-        <button type="button" className={`tab-btn ${tab === 'preview' ? 'active' : ''}`} onClick={() => setTab('preview')}>Live Preview & Đếm Segment</button>
-        {f.id > 0 && <button type="button" className={`tab-btn ${tab === 'versions' ? 'active' : ''}`} onClick={() => setTab('versions')}>Lịch sử Phiên bản</button>}
-      </div>
-
-      {err && <Flash msg={{ ok: false, text: err }} />}
-      {okMsg && <Flash msg={{ ok: true, text: okMsg }} />}
-
-      {tab === 'edit' && (
-        <>
-          <div className="form-grid" style={{ marginBottom: 12 }}>
-            <Field label="Mã mẫu"><input className="mono" value={f.code} onChange={e => up('code', e.target.value)} placeholder="VD: ORDER_PAID" /></Field>
-            <Field label="Tên mẫu *"><input value={f.name} onChange={e => up('name', e.target.value)} /></Field>
-            <Field label="Kênh gửi">
-              <select value={f.channel} onChange={e => up('channel', e.target.value)}>
-                {CHANNELS.map((c, i) => <option key={i} value={i}>{c}</option>)}
-              </select>
-            </Field>
-            <Field label="Phân loại">
-              <select value={f.category || 'Transactional'} onChange={e => up('category', e.target.value)}>
-                <option value="Transactional">Transactional (Giao dịch)</option>
-                <option value="OTP">OTP (Bảo mật P0)</option>
-                <option value="Marketing">Marketing (NĐ 91)</option>
-              </select>
-            </Field>
-            <Field label="External Template ID (ZNS/Brandname)">
-              <input className="mono" value={f.externalTemplateId || ''} onChange={e => up('externalTemplateId', e.target.value)} placeholder="VD: ZNS-318902" />
-            </Field>
-          </div>
-          <Field label="Tiêu đề (Email / Push / Webhook Event)"><input value={f.subject} onChange={e => up('subject', e.target.value)} /></Field>
-          <div style={{ marginTop: 10 }}>
-            <Field label="Nội dung (dùng {{ten_bien}})"><textarea rows={5} value={f.body} onChange={e => up('body', e.target.value)} /></Field>
-          </div>
-          {vars.length > 0 && (
-            <div style={{ marginTop: 10 }}>
-              <div className="muted" style={{ marginBottom: 4 }}>Biến phát hiện trong mẫu ({vars.length}):</div>
-              <div className="row" style={{ gap: 6 }}>{vars.map(v => <span key={v} className="badge primary mono">{`{{${v}}}`}</span>)}</div>
-            </div>
-          )}
-          <label style={{ display: 'flex', alignItems: 'center', gap: 8, marginTop: 12 }}>
-            <input type="checkbox" checked={f.active} onChange={e => up('active', e.target.checked)} />
-            <span>Kích hoạt sử dụng mẫu này</span>
-          </label>
-        </>
-      )}
-
-      {tab === 'preview' && (
-        <>
-          <div className="section-h" style={{ marginTop: 0 }}>
-            <span>Nhập giá trị biến thử nghiệm (Live Variable Tester)</span>
-            <button type="button" className="btn ghost xs" onClick={runPreview}><Icon name="refresh" size={12} /> Render lại</button>
-          </div>
-          {vars.length > 0 ? (
-            <div className="form-grid" style={{ marginBottom: 12 }}>
-              {vars.map(v => (
-                <Field key={v} label={`{{${v}}}`}>
-                  <input value={varValues[v] ?? ''} onChange={e => setVarValues({ ...varValues, [v]: e.target.value })} placeholder={`Nhập giá trị ${v}...`} />
-                </Field>
-              ))}
-            </div>
-          ) : <div className="muted" style={{ marginBottom: 12 }}>Mẫu chưa có biến {'{{var}}'}.</div>}
-
-          {previewRes && (
-            <>
-              <div className="sms-counter" style={{ marginBottom: 12 }}>
-                <span className="badge primary">{previewRes.encoding}</span>
-                <span className="tnum"><strong>{previewRes.charCount}</strong> ký tự</span>
-                <span className="tnum"><strong>{previewRes.segments}</strong> segment ({previewRes.singleSegmentLimit}/{previewRes.concatSegmentLimit})</span>
-                <span className="tnum" style={{ marginLeft: 'auto', fontWeight: 700, color: 'var(--brand)' }}>Cước dự kiến: {fmtVnd(previewRes.estimatedCostVnd)}</span>
-              </div>
-
-              <div className="preview-card">
-                <div className="row" style={{ justifyContent: 'space-between', marginBottom: 6 }}>
-                  <span className="badge primary">{CHANNELS[Number(f.channel)]} Preview</span>
-                  <span className="muted mono">{f.code || 'PREVIEW'}</span>
-                </div>
-                {previewRes.renderedSubject && <div style={{ fontWeight: 700, marginBottom: 6 }}>{previewRes.renderedSubject}</div>}
-                <div style={{ whiteSpace: 'pre-wrap', fontSize: 13 }}>{previewRes.renderedBody}</div>
-              </div>
-            </>
-          )}
-        </>
-      )}
-
-      {tab === 'versions' && (
-        <>
-          <div className="muted" style={{ marginBottom: 10 }}>
-            Mỗi lần thay đổi Tiêu đề/Nội dung mẫu sẽ tự động tạo phiên bản mới bất biến. Bạn có thể kích hoạt/khôi phục lại bất kỳ phiên bản nào.
-          </div>
-          <div className="table-wrap">
-            <table>
-              <colgroup>
-                <col style={{ width: 65 }} />
-                <col />
-                <col style={{ width: 140 }} />
-                <col style={{ width: 110 }} />
-              </colgroup>
-              <thead><tr><th>Ver</th><th>Nội dung snapshot</th><th>Thời gian</th><th className="right">Thao tác</th></tr></thead>
-              <tbody>
-                {versions.map(v => (
-                  <tr key={v.id}>
-                    <td className="mono"><strong>v{v.version}</strong></td>
-                    <td>
-                      <div className="cell-ellipsis" title={v.body}><strong>{v.changeNote || 'Snapshot'}</strong>: {v.body}</div>
-                    </td>
-                    <td className="muted tnum" style={{ fontSize: 11.5 }}>{fmtDateTime(v.createdAt)}</td>
-                    <td className="right">
-                      {v.version === f.version
-                        ? <Badge text="Đang dùng" css="success" />
-                        : <button type="button" className="btn ghost xs" onClick={() => publishVer(v)}>Khôi phục</button>}
-                    </td>
-                  </tr>
-                ))}
-                {versions.length === 0 && <tr><td colSpan={4} className="muted" style={{ padding: 16 }}>Chưa có lịch sử phiên bản.</td></tr>}
-              </tbody>
-            </table>
-          </div>
-        </>
-      )}
-    </Drawer>
   )
 }
 
@@ -470,7 +270,6 @@ export function RoutingRules() {
   const [q, setQ] = useState('')
   const [page, setPage] = useState(1)
   const [pageSize, setPageSize] = useState(15)
-  const [edit, setEdit] = useState(null)
   const [msg, setMsg] = useState(null)
 
   const load = async () => {

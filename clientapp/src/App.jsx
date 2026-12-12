@@ -8,6 +8,7 @@ import { Notifications, DlqWorkbench } from './pages/NotificationsAndDlq'
 import { Templates, RoutingRules } from './pages/TemplatesAndRouting'
 import { Send, Orgs } from './pages/SendAndOrgs'
 import { CampaignsPage, AbTestsPage } from './pages/CampaignsAndAbPage'
+import { AudienceDetailPage, CampaignDetailPage, TemplateDetailPage } from './pages/NotifyDetailPages'
 import { ProvidersPage, WebhooksPage } from './pages/ProvidersAndWebhooksPage'
 
 const MODULES = [
@@ -30,7 +31,7 @@ const MODULES = [
   },
   {
     key: 'ops', label: 'Duyệt & Gửi tin', icon: 'send', path: '/campaigns',
-    match: (p) => p.startsWith('/ab-tests') || p.startsWith('/campaigns') || p.startsWith('/send') || p.startsWith('/notifications'),
+    match: (p) => p.startsWith('/ab-tests') || p.startsWith('/campaigns') || p.startsWith('/audiences') || p.startsWith('/send') || p.startsWith('/notifications'),
     subs: [
       { to: '/ab-tests', label: 'Duyệt mẫu & Thử nghiệm A/B', icon: 'flask', group: 'Duyệt, Chiến dịch & Gửi tin' },
       { to: '/campaigns', label: 'Chiến dịch & Nhóm khách nhận', icon: 'clock', group: 'Duyệt, Chiến dịch & Gửi tin' },
@@ -232,7 +233,7 @@ function Layout({ orgState }) {
   }, [])
   const toggleGroup = (g) => setOpenGroups(prev => ({ ...prev, [g]: !prev[g] }))
 
-  const EXPORT_ROUTES = ['/notifications', '/dlq', '/reports', '/campaigns', '/templates', '/routing', '/masters/orgs']
+  const EXPORT_ROUTES = ['/notifications', '/dlq', '/reports', '/campaigns', '/audiences', '/templates', '/routing', '/masters/orgs']
   const exportAllowed = EXPORT_ROUTES.some(r => loc.pathname === r || loc.pathname.startsWith(`${r}/`))
   const canExcel = exportAllowed && !!exportConfig?.onExportExcel
   const canPdf = exportAllowed && !!exportConfig?.onExportPdf
@@ -528,11 +529,15 @@ export default function App() {
           <Route index element={<Dashboard />} />
           <Route path="notifications" element={<Notifications />} />
           <Route path="campaigns" element={<CampaignsPage />} />
+          <Route path="campaigns/:id" element={<CampaignDetailPage />} />
+          <Route path="audiences/:id" element={<AudienceDetailPage />} />
           <Route path="ab-tests" element={<AbTestsPage />} />
           <Route path="providers" element={<ProvidersPage />} />
           <Route path="webhooks" element={<WebhooksPage />} />
           <Route path="dlq" element={<DlqWorkbench />} />
           <Route path="templates" element={<Templates />} />
+          <Route path="templates/new" element={<TemplateDetailPage />} />
+          <Route path="templates/:id" element={<TemplateDetailPage />} />
           <Route path="routing" element={<RoutingRules />} />
           <Route path="send" element={<Send />} />
           <Route path="reports" element={<BiReports />} />

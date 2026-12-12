@@ -1,10 +1,11 @@
 import React, { useEffect, useState } from 'react'
-import { useSearchParams } from 'react-router-dom'
+import { useNavigate, useSearchParams } from 'react-router-dom'
 import { api, CHANNELS, fmtDateTime, fmtVnd } from '../api'
-import { Badge, Drawer, Field, Flash, Icon, Modal, Pager } from '../components/Ui'
+import { Badge, Field, Flash, Icon, Modal, Pager } from '../components/Ui'
 import { useVinaPageExport } from '../vinacore-ui/index.js'
 
 export function CampaignsPage() {
+  const nav = useNavigate()
   const [tab, setTab] = useState('campaigns')
   const [campPaged, setCampPaged] = useState({ items: [], totalCount: 0, page: 1, pageSize: 15, totalPages: 1 })
   const [segPaged, setSegPaged] = useState({ items: [], totalCount: 0, page: 1, pageSize: 15, totalPages: 1 })
@@ -19,9 +20,6 @@ export function CampaignsPage() {
   const [schedTime, setSchedTime] = useState('')
   const [schedQuiet, setSchedQuiet] = useState(true)
   const [editSeg, setEditSeg] = useState(null)
-  const [contactSeg, setContactSeg] = useState(null)
-  const [contacts, setContacts] = useState([])
-  const [newContact, setNewContact] = useState({ fullName: '', phone: '', email: '', tags: 'vip', optInZalo: true, optInSms: true, optInEmail: true, isSuppressed: false })
   const [msg, setMsg] = useState(null)
 
   const load = async (p = page, ps = pageSize) => {
@@ -39,12 +37,6 @@ export function CampaignsPage() {
     } catch (e) { setMsg({ ok: false, text: e.message }) }
   }
   useEffect(() => { load(page, pageSize) }, [page, pageSize, status, tab])
-
-  const openContacts = async (seg) => {
-    setContactSeg(seg)
-    try { const r = await api.audienceContacts(seg.id); setContacts(r.data || []) }
-    catch (e) { setMsg({ ok: false, text: e.message }) }
-  }
 
   const runAction = async (fn) => {
     try { const r = await fn(); setMsg({ ok: true, text: r.data.msg }); load() }
@@ -135,7 +127,7 @@ export function CampaignsPage() {
             <button type="button" className="btn ghost sm" onClick={() => load(1, pageSize)}><Icon name="search" size={14} /> Lọc</button>
           </div>
 
-          <div className="table-wrap">
+          <div className="table-wrap" data-no-row-detail="true">
             <table>
               <thead>
                 <tr>
@@ -145,7 +137,7 @@ export function CampaignsPage() {
               </thead>
               <tbody>
                 {campRows.map(c => (
-                  <tr key={c.id} className="clickable" onClick={() => setEditCamp({ ...c })}>
+                  <tr key={c.id} className="clickable" onClick={() => nav(`/campaigns/${c.id}`)}>
                     <td className="mono" style={{ fontWeight: 700 }}>{c.code}</td>
                     <td><strong>{c.name}</strong></td>
                     <td>
@@ -161,6 +153,7 @@ export function CampaignsPage() {
                     <td className="right tnum">{fmtVnd(c.estimatedCostVnd)} / <strong style={{ color: 'var(--brand)' }}>{fmtVnd(c.actualCostVnd)}</strong></td>
                     <td className="right" onClick={e => e.stopPropagation()}>
                       <div className="row" style={{ justifyContent: 'flex-end', gap: 5 }}>
+                        <button type="button" className="btn ghost xs" onClick={() => nav(`/campaigns/${c.id}`)}>Chi tiết</button>
                         <button type="button" className="btn ghost xs" onClick={() => { setSchedCamp(c); setSchedTime(new Date(Date.now() + 3600000).toISOString().slice(0, 16)); setSchedQuiet(c.respectQuietHours) }}>Hẹn giờ</button>
                         <button type="button" className="btn success xs" onClick={() => runAction(() => api.executeCampaign(c.id))}>Chạy ngay</button>
                         <button type="button" className="btn gray xs" title="Xóa" onClick={() => { if (confirm(`Xóa chiến dịch ${c.code}?`)) runAction(() => api.deleteCampaign(c.id)) }}><Icon name="trash" size={12} /></button>
@@ -188,19 +181,19 @@ export function CampaignsPage() {
             </div>
           </div>
 
-          <div className="table-wrap">
+          <div className="table-wrap" data-no-row-detail="true">
             <table>
               <thead><tr><th>Mã Segment</th><th>Tên phân khúc</th><th>Mô tả & Quy tắc lọc</th><th className="right">Liên hệ ước tính</th><th className="right">Thao tác</th></tr></thead>
               <tbody>
                 {segRows.map(s => (
-                  <tr key={s.id} className="clickable" onClick={() => openContacts(s)}>
+                  <tr key={s.id} className="clickable" onClick={() => nav(`/audiences/${s.id}`)}>
                     <td className="mono" style={{ fontWeight: 700 }}>{s.code}</td>
                     <td><strong>{s.name}</strong></td>
                     <td><div>{s.description}</div><div className="mono muted" style={{ fontSize: 11 }}>{s.filterRuleJson}</div></td>
                     <td className="right tnum"><strong>{s.estimatedContacts}</strong></td>
                     <td className="right" onClick={e => e.stopPropagation()}>
                       <div className="row" style={{ justifyContent: 'flex-end', gap: 5 }}>
-                        <button type="button" className="btn ghost xs" onClick={() => openContacts(s)}>Danh bạ ({s.estimatedContacts})</button>
+                        <button type="button" className="btn ghost xs" onClick={() => nav(`/audiences/${s.id}`)}>Danh bạ ({s.estimatedContacts})</button>
                         <button type="button" className="btn gray xs" title="Xóa" onClick={() => { if (confirm(`Xóa phân khúc ${s.name}?`)) runAction(() => api.deleteAudience(s.id)) }}><Icon name="trash" size={12} /></button>
                       </div>
                     </td>
@@ -269,53 +262,6 @@ export function CampaignsPage() {
           <div style={{ marginTop: 10 }}><Field label="Mô tả"><input value={editSeg.description || ''} onChange={e => setEditSeg({ ...editSeg, description: e.target.value })} /></Field></div>
           <div style={{ marginTop: 10 }}><Field label="Rule JSON"><input className="mono" value={editSeg.filterRuleJson} onChange={e => setEditSeg({ ...editSeg, filterRuleJson: e.target.value })} /></Field></div>
         </Modal>
-      )}
-
-      {contactSeg && (
-        <Drawer title={`Danh bạ: ${contactSeg.name}`} subtitle={`${contactSeg.code} · ${contacts.length} liên hệ`} onClose={() => setContactSeg(null)}>
-          <div className="table-wrap" style={{ marginBottom: 14 }}>
-            <table>
-              <thead><tr><th>Họ tên</th><th>SĐT / Email</th><th>Opt-In / DNC</th><th></th></tr></thead>
-              <tbody>
-                {contacts.map(ct => (
-                  <tr key={ct.id}>
-                    <td><strong>{ct.fullName}</strong></td>
-                    <td className="mono" style={{ fontSize: 11.5 }}>{ct.phone || '—'} · {ct.email || '—'}</td>
-                    <td>
-                      {ct.isSuppressed ? <Badge text="DNC Chặn" css="danger" /> : (
-                        <span className="pill">{ct.optInZalo ? 'ZNS ' : ''}{ct.optInSms ? 'SMS ' : ''}{ct.optInEmail ? 'Email' : ''}</span>
-                      )}
-                    </td>
-                    <td className="right">
-                      <button type="button" className="btn gray xs" onClick={() => api.deleteAudienceContact(ct.id).then(() => openContacts(contactSeg))}><Icon name="trash" size={11} /></button>
-                    </td>
-                  </tr>
-                ))}
-              </tbody>
-            </table>
-          </div>
-          <div className="card" style={{ background: 'var(--surface-subtle)', marginBottom: 0 }}>
-            <div className="section-h" style={{ marginTop: 0 }}>Thêm liên hệ mới</div>
-            <div className="form-grid">
-              <Field label="Họ tên *"><input value={newContact.fullName} onChange={e => setNewContact({ ...newContact, fullName: e.target.value })} /></Field>
-              <Field label="SĐT (Zalo/SMS)"><input className="mono" value={newContact.phone} onChange={e => setNewContact({ ...newContact, phone: e.target.value })} /></Field>
-              <Field label="Email"><input className="mono" value={newContact.email} onChange={e => setNewContact({ ...newContact, email: e.target.value })} /></Field>
-            </div>
-            <div className="row" style={{ marginTop: 10, justifyContent: 'space-between' }}>
-              <label style={{ display: 'flex', alignItems: 'center', gap: 6, margin: 0 }}>
-                <input type="checkbox" checked={newContact.isSuppressed} onChange={e => setNewContact({ ...newContact, isSuppressed: e.target.checked })} />
-                <span>Đưa vào DNC (Không làm phiền)</span>
-              </label>
-              <button type="button" className="btn sm" onClick={async () => {
-                if (!newContact.fullName.trim()) return
-                await api.addAudienceContact(contactSeg.id, newContact)
-                setNewContact({ fullName: '', phone: '', email: '', tags: 'vip', optInZalo: true, optInSms: true, optInEmail: true, isSuppressed: false })
-                await openContacts(contactSeg)
-                load()
-              }}>Thêm liên hệ</button>
-            </div>
-          </div>
-        </Drawer>
       )}
     </>
   )
