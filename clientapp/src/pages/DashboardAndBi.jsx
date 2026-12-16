@@ -386,8 +386,8 @@ export function BiReports() {
             </colgroup>
             <thead>
               <tr>
-                <th>Kênh</th><th className="right">Tổng</th><th className="right">Sent</th><th className="right">Delivered</th>
-                <th className="right">Failed</th><th className="right">DLQ</th><th className="right">Đạt (%)</th>
+                <th>Kênh</th><th className="right">Tổng</th><th className="right">Đã gửi</th><th className="right">Đã nhận</th>
+                <th className="right">Thất bại</th><th className="right">DLQ</th><th className="right">Đạt (%)</th>
                 <th className="right">Segments</th><th className="right">Tổng cước</th><th className="right">Cước/Tin đạt</th>
               </tr>
             </thead>
