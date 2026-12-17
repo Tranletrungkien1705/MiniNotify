@@ -52,7 +52,7 @@ const MODULES = [
 
 const ALL_SUBS = MODULES.flatMap(m => m.subs)
 
-function Layout({ orgState }) {
+function Layout({ orgState, reloadOrgs }) {
   const loc = useLocation()
   const nav = useNavigate()
   const [ssoError, setSsoError] = useState(() => new URLSearchParams(window.location.search).get('sso_error') || '')
@@ -169,6 +169,7 @@ function Layout({ orgState }) {
   useEffect(() => {
     if (session.authenticated) {
       try { sessionStorage.removeItem('vc_sso_retried') } catch {}
+      reloadOrgs?.()
       return
     }
     if (!session.checked) return
@@ -441,12 +442,11 @@ function Layout({ orgState }) {
 export default function App() {
   const [orgState, setOrgState] = useState({ currentOrgId: '', items: [] })
   const reloadOrgs = () => api.orgs().then(r => setOrgState(r.data)).catch(() => {})
-  useEffect(() => { reloadOrgs() }, [])
 
   return (
     <VinaPageExportProvider>
       <Routes>
-        <Route path="/" element={<Layout orgState={orgState} />}>
+        <Route path="/" element={<Layout orgState={orgState} reloadOrgs={reloadOrgs} />}>
           <Route index element={<Dashboard />} />
           <Route path="notifications" element={<Notifications />} />
           <Route path="campaigns" element={<CampaignsPage />} />
