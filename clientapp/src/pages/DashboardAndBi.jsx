@@ -88,7 +88,11 @@ export function Dashboard() {
       count: meta.abTests,
       countLabel: 'A/B test',
       status: 'ok',
-      to: '/ab-tests?tab=approval'
+      to: '/ab-tests?tab=approval',
+      passLabel: 'Bước 4 · Đẩy Chiến dịch',
+      passRoute: '/campaigns',
+      failLabel: 'Chỉnh sửa Mẫu tin',
+      failRoute: '/templates'
     },
     {
       id: 'b4', stepNo: 4, phase: 'process',
@@ -108,7 +112,11 @@ export function Dashboard() {
       count: openCircuits > 0 ? `${openCircuits} Circuit mở` : `${meta.providers.length} Closed`,
       pendingCount: openCircuits,
       status: openCircuits > 0 ? 'danger' : 'ok',
-      to: '/providers'
+      to: '/providers',
+      passLabel: 'Bước 7 · Phễu & SLA',
+      passRoute: '/reports',
+      failLabel: 'Xử lý Hàng đợi DLQ',
+      failRoute: '/dlq?tab=reconcile'
     },
     {
       id: 'b6', stepNo: 6, phase: 'finance',
@@ -119,7 +127,11 @@ export function Dashboard() {
       countLabel: 'DLQ',
       pendingCount: d.dlqActiveCount ?? 0,
       status: (d.dlqActiveCount ?? 0) > 0 ? 'warn' : 'ok',
-      to: '/dlq?tab=reconcile'
+      to: '/dlq?tab=reconcile',
+      passLabel: 'Bước 7 · Báo cáo Phễu',
+      passRoute: '/reports',
+      failLabel: 'Kiểm tra Định tuyến',
+      failRoute: '/routing'
     },
     {
       id: 'b7', stepNo: 7, phase: 'done',
@@ -139,7 +151,7 @@ export function Dashboard() {
         subtitle="Lọc theo vai trò hoặc bấm vào từng bước để đi thẳng tới màn hình kiểm soát, A/B Test, Ngắt kết nối tự động hay Đối soát cước."
         steps={workflowSteps}
         activeStepId="b1"
-        onSelectStep={(step) => step?.to && nav(step.to)}
+        onSelectStep={(step) => (step?.route || step?.to) && nav(step.route || step.to)}
       />
 
       <div className="kpi-grid">

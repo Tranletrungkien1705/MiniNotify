@@ -4,6 +4,32 @@ import { api, CHANNELS, fmtDateTime, fmtVnd, NSTATUS } from '../api'
 import { Badge, Field, Flash, Icon, Modal } from '../components/Ui'
 import { useVinaPageExport } from '../vinacore-ui/index.js'
 
+function splitMediaList(raw = '') {
+  const s = String(raw || '').trim()
+  if (!s) return []
+  return s.split(/(?:\r?\n|;\s*(?=https?:|data:|\/)|,\s*(?=https?:|data:|\/))/i).map(x => x.trim()).filter(Boolean)
+}
+
+function isVideoMediaSrc(src = '') {
+  const s = String(src || '').trim()
+  return /^data:video\//i.test(s) || /\.(mp4|webm|mov|m4v)(\?|$)/i.test(s)
+}
+
+function isPdfMediaSrc(src = '') {
+  const s = String(src || '').trim()
+  return /^data:application\/pdf/i.test(s) || /\.pdf(\?|$)/i.test(s)
+}
+
+function getTplMedia(key) {
+  if (!key) return ''
+  try { return localStorage.getItem(`mininotify_tpl_media_${String(key).toUpperCase()}`) || '' } catch { return '' }
+}
+
+function saveTplMedia(key, val) {
+  if (!key) return
+  try { localStorage.setItem(`mininotify_tpl_media_${String(key).toUpperCase()}`, String(val || '')) } catch {}
+}
+
 const EMPTY_TEMPLATE = {
   id: 0,
   code: '',
@@ -24,8 +50,22 @@ function interpolateLocal(str, vars) {
   )
 }
 
-function ChannelMockupPreview({ channelIdx, code, subject, body, externalTemplateId }) {
+function ChannelMockupPreview({ channelIdx, code, subject, body, externalTemplateId, mediaUrls = '' }) {
   const ch = CHANNELS[Number(channelIdx)] || 'Zalo'
+  const mediaList = splitMediaList(mediaUrls)
+  const renderRichMedia = () => mediaList.length > 0 ? (
+    <div style={{ display: 'flex', flexDirection: 'column', gap: 6, marginTop: 8 }}>
+      {mediaList.map((src, i) =>
+        isVideoMediaSrc(src) ? (
+          <video key={i} src={src} controls preload="metadata" style={{ width: '100%', maxHeight: 170, borderRadius: 8, background: '#0f172a' }} />
+        ) : isPdfMediaSrc(src) ? (
+          <a key={i} href={src} target="_blank" rel="noreferrer" className="btn ghost xs">Tài liệu PDF #{i + 1} ↗</a>
+        ) : (
+          <img key={i} src={src} alt={`Media mẫu ${i + 1}`} style={{ width: '100%', maxHeight: 150, objectFit: 'cover', borderRadius: 8, border: '1px solid #e2e8f0' }} />
+        )
+      )}
+    </div>
+  ) : null
   if (ch === 'Zalo') {
     return (
       <div style={{ border: '1px solid #bfdbfe', borderRadius: 14, overflow: 'hidden', background: '#eff6ff' }}>
@@ -37,6 +77,7 @@ function ChannelMockupPreview({ channelIdx, code, subject, body, externalTemplat
           <div style={{ background: '#fff', borderRadius: 12, padding: 14, boxShadow: '0 2px 6px rgba(15,23,42,0.06)' }}>
             {subject ? <div style={{ fontWeight: 800, fontSize: 14, color: '#0f172a', marginBottom: 8 }}>{subject}</div> : null}
             <div style={{ whiteSpace: 'pre-wrap', fontSize: 13, lineHeight: 1.55, color: '#1e293b' }}>{body || '(Chưa nhập nội dung)'}</div>
+            {renderRichMedia()}
             <div style={{ marginTop: 12, paddingTop: 10, borderTop: '1px solid #e2e8f0', display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
               <span style={{ fontSize: 11, color: '#64748b' }}>VinaCore OA · Xác thực ZNS</span>
               <span style={{ fontSize: 12, fontWeight: 700, color: '#0068ff' }}>Xem chi tiết ›</span>
@@ -112,6 +153,7 @@ export function TemplateDetailPage() {
     try { return JSON.parse(EMPTY_TEMPLATE.sampleDataJson) } catch { return {} }
   })
   const [previewRes, setPreviewRes] = useState(null)
+  const [mediaUrls, setMediaUrls] = useState(() => getTplMedia(id || 'NEW'))
   const [msg, setMsg] = useState(null)
 
   const loadTemplate = useCallback(async () => {
@@ -132,6 +174,7 @@ export function TemplateDetailPage() {
         return
       }
       setF({ ...found })
+      setMediaUrls(getTplMedia(found.code || found.id))
       try { setVarValues(JSON.parse(found.sampleDataJson || '{}')) } catch { setVarValues({}) }
       const vr = await api.templateVersions(found.id).catch(() => ({ data: [] }))
       setVersions(vr.data || [])
@@ -338,6 +381,40 @@ export function TemplateDetailPage() {
               </Field>
 
               <div>
+                <label>Ảnh / Video MP4 / Tài liệu PDF đính kèm (ZNS / Email)</label>
+                <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap', alignItems: 'center' }}>
+                  <input
+                    style={{ flex: 1, minWidth: 200 }}
+                    value={mediaUrls}
+                    onChange={(e) => {
+                      setMediaUrls(e.target.value)
+                      saveTplMedia(f.code || f.id || 'NEW', e.target.value)
+                    }}
+                    placeholder="Dán URL Ảnh, Video MP4/WebM hoặc PDF (ngăn cách ; hoặc xuống dòng)..."
+                  />
+                  <label className="btn ghost sm" style={{ margin: 0, cursor: 'pointer' }}>
+                    + Chọn Ảnh / Video / PDF
+                    <input
+                      type="file"
+                      accept="image/*,video/mp4,video/webm,.pdf,application/pdf"
+                      style={{ display: 'none' }}
+                      onChange={(ev) => {
+                        const file = ev.target.files?.[0]; ev.target.value = ''; if (!file) return
+                        const rd = new FileReader()
+                        rd.onload = () => {
+                          const v = String(rd.result || '')
+                          const next = mediaUrls ? `${mediaUrls}\n${v}` : v
+                          setMediaUrls(next)
+                          saveTplMedia(f.code || f.id || 'NEW', next)
+                        }
+                        rd.readAsDataURL(file)
+                      }}
+                    />
+                  </label>
+                </div>
+              </div>
+
+              <div>
                 <div className="row" style={{ justifyContent: 'space-between', marginBottom: 6 }}>
                   <strong style={{ fontSize: 13 }}>Biến động phát hiện ({vars.length}) — Nhập dữ liệu thử nghiệm</strong>
                   <button type="button" className="btn ghost xs" onClick={runPreview}><Icon name="refresh" size={12} /> Tính lại cước &amp; segment</button>
@@ -385,6 +462,7 @@ export function TemplateDetailPage() {
                   subject={renderedSubject}
                   body={renderedBody}
                   externalTemplateId={f.externalTemplateId}
+                  mediaUrls={mediaUrls}
                 />
               </div>
 
