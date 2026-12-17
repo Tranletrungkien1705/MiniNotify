@@ -1,9 +1,11 @@
+using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Mvc;
 using MiniNotify.Models;
 using MiniNotify.Services;
 
 namespace MiniNotify.Controllers;
 
+[Authorize]
 [ApiController]
 [Route("api/v1/export")]
 public class ExportController(INotifyExportService exportSvc) : ControllerBase

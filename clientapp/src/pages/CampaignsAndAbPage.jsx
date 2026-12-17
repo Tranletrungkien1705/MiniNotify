@@ -228,6 +228,7 @@ export function CampaignsPage() {
             </Field>
             <Field label="Mã Mẫu thông báo">
               <select value={editCamp.templateCode || ''} onChange={e => setEditCamp({ ...editCamp, templateCode: e.target.value })}>
+                <option value="">— Chọn mẫu thông báo —</option>
                 {templates.map(t => <option key={t.id} value={t.code}>{t.code} — {t.name}</option>)}
               </select>
             </Field>
@@ -427,6 +428,7 @@ export function AbTestsPage() {
             <div className="f-item" style={{ minWidth: 260 }}>
               <label>Chọn Mẫu tin cần Kiểm duyệt 4 mắt</label>
               <select value={selectedTplId} onChange={e => setSelectedTplId(e.target.value)}>
+                <option value="">— Chọn mẫu tin —</option>
                 {templates.map(t => (
                   <option key={t.id} value={t.id}>{t.code} — {t.name} ({t.channelText} · v{t.version || 1})</option>
                 ))}
@@ -548,12 +550,14 @@ export function AbTestsPage() {
               </select>
             </Field>
             <Field label="Mẫu Biến thể A *">
-              <select value={editing.variantATemplateCode} onChange={e => setEditing({ ...editing, variantATemplateCode: e.target.value })}>
+              <select value={editing.variantATemplateCode || ''} onChange={e => setEditing({ ...editing, variantATemplateCode: e.target.value })}>
+                <option value="">— Chọn mẫu A —</option>
                 {templates.map(t => <option key={t.id} value={t.code}>{t.code} — {t.name}</option>)}
               </select>
             </Field>
             <Field label="Mẫu Biến thể B *">
-              <select value={editing.variantBTemplateCode} onChange={e => setEditing({ ...editing, variantBTemplateCode: e.target.value })}>
+              <select value={editing.variantBTemplateCode || ''} onChange={e => setEditing({ ...editing, variantBTemplateCode: e.target.value })}>
+                <option value="">— Chọn mẫu B —</option>
                 {templates.map(t => <option key={t.id} value={t.code}>{t.code} — {t.name}</option>)}
               </select>
             </Field>

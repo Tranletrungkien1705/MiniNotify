@@ -27,7 +27,7 @@ function getTplMedia(key) {
 
 function saveTplMedia(key, val) {
   if (!key) return
-  try { localStorage.setItem(`mininotify_tpl_media_${String(key).toUpperCase()}`, String(val || '')) } catch {}
+  try { localStorage.setItem(`mininotify_tpl_media_${String(key).toUpperCase()}`, String(val || '')) } catch (e) { console.warn('localStorage save failed:', e?.message) }
 }
 
 const EMPTY_TEMPLATE = {
@@ -204,8 +204,9 @@ export function TemplateDetailPage() {
         data: varValues
       })
       setPreviewRes(r.data)
-    } catch {
+    } catch (e) {
       // Fallback local rendering if server preview unavailable while typing
+      console.debug('Server preview fallback:', e?.message)
     }
   }, [f.id, f.channel, f.subject, f.body, varValues])
 

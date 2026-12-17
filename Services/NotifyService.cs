@@ -928,7 +928,7 @@ public class NotifyService(AppDbContext db, ITenantContext? tenant = null, IHttp
         if (channel.HasValue)
             query = query.Where(n => n.Channel == channel.Value);
 
-        var items = await query.OrderByDescending(n => n.Id).ToListAsync();
+        var items = await query.AsNoTracking().OrderByDescending(n => n.Id).ToListAsync();
         if (!string.IsNullOrWhiteSpace(q))
         {
             var term = q.Trim();
@@ -1406,8 +1406,8 @@ public class NotifyService(AppDbContext db, ITenantContext? tenant = null, IHttp
             ? await db.Templates.FirstOrDefaultAsync(t => t.Code == ex.TemplateCode)
             : null;
         var contacts = ex.SegmentId.HasValue
-            ? await db.AudienceContacts.Where(c => c.SegmentId == ex.SegmentId.Value).ToListAsync()
-            : await db.AudienceContacts.Take(10).ToListAsync();
+            ? await db.AudienceContacts.AsNoTracking().Where(c => c.SegmentId == ex.SegmentId.Value).ToListAsync()
+            : await db.AudienceContacts.AsNoTracking().Take(10).ToListAsync();
 
         var eligible = contacts.Where(c => !c.IsSuppressed && ex.Channel switch
         {

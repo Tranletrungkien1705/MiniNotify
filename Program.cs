@@ -95,7 +95,11 @@ builder.Services.AddAuthentication(JwtBearerDefaults.AuthenticationScheme).AddJw
         }
     };
 });
-builder.Services.AddAuthorization(o => o.FallbackPolicy = accessPolicy);
+builder.Services.AddAuthorization(o =>
+{
+    o.DefaultPolicy = accessPolicy;
+    o.FallbackPolicy = accessPolicy;
+});
 builder.Services.AddSingleton<StartupSeedState>();
 builder.Services.Configure<ForwardedHeadersOptions>(o =>
 {
@@ -201,7 +205,7 @@ app.MapGet("/api/summary", async (INotifyService svc) =>
 {
     var d = await svc.DashboardAsync();
     return Results.Ok(new { total = d.Total, sent = d.Sent, delivered = d.Delivered, failed = d.Failed });
-});
+}).RequireAuthorization();
 
 // API gá»­i thĂ´ng bĂ¡o â€” theo máº«u + data, hoáº·c trá»±c tiáº¿p.
 app.MapPost("/api/send", async (SendDto dto, INotifyService svc) =>
@@ -213,14 +217,14 @@ app.MapPost("/api/send", async (SendDto dto, INotifyService svc) =>
         r = await svc.SendDirectAsync(ch, dto.To ?? "", dto.Subject ?? "", dto.Body ?? "");
     else return Results.BadRequest(new { error = "Cáº§n templateCode hoáº·c channel há»£p lá»‡." });
     return r.ok ? Results.Ok(new { id = r.id, status = r.status }) : Results.BadRequest(new { id = r.id, status = r.status, error = r.msg });
-});
+}).RequireAuthorization();
 
 // Webhook nhĂ  cung cáº¥p bĂ¡o Ä‘Ă£ Ä‘áº¿n ngÆ°á»i nháº­n.
 app.MapPost("/api/delivery/callback", async (DeliveryDto dto, INotifyService svc) =>
 {
     var (ok, msg) = await svc.MarkDeliveredAsync(dto.Id);
     return ok ? Results.Ok(new { delivered = true }) : Results.BadRequest(new { error = msg });
-});
+}).RequireAuthorization();
 
 app.MapPost("/api/orgs/register", async (RegisterOrgDto dto, AppDbContext db) =>
 {
@@ -234,7 +238,7 @@ app.MapPost("/api/orgs/register", async (RegisterOrgDto dto, AppDbContext db) =>
     };
     db.Orgs.Add(org); await db.SaveChangesAsync();
     return Results.Ok(new { orgId = org.Id, apiKey = org.ApiKey });
-});
+}).RequireAuthorization();
 
 // Import máº«u thĂ´ng bĂ¡o (dedupe theo Code)
 app.MapPost("/api/import/templates", async (List<ImportTemplateDto> rows, AppDbContext db, ITenantContext tc) =>
@@ -257,7 +261,7 @@ app.MapPost("/api/import/templates", async (List<ImportTemplateDto> rows, AppDbC
     }
     await db.SaveChangesAsync();
     return Results.Ok(new { added, skipped, total = added + skipped });
-});
+}).RequireAuthorization();
 
 // Import lá»‹ch sá»­ thĂ´ng bĂ¡o
 app.MapPost("/api/import/notifications", async (List<ImportNotifDto> rows, AppDbContext db, ITenantContext tc) =>
@@ -280,7 +284,7 @@ app.MapPost("/api/import/notifications", async (List<ImportNotifDto> rows, AppDb
     }
     await db.SaveChangesAsync();
     return Results.Ok(new { added, total = added });
-});
+}).RequireAuthorization();
 
 app.MapPost("/api/v1/auth/workspace-session", (
     NotifyWorkspaceReq req,

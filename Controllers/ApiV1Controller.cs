@@ -1,3 +1,4 @@
+using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Mvc;
 using MiniNotify.Data;
 using MiniNotify.Models;
@@ -5,6 +6,7 @@ using MiniNotify.Services;
 
 namespace MiniNotify.Controllers;
 
+[Authorize]
 [ApiController]
 [Route("api/v1")]
 [Produces("application/json")]
