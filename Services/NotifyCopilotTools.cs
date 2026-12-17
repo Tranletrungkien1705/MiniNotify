@@ -106,10 +106,7 @@ public static class NotifyActorAuth
                         IpAddress: http.Connection.RemoteIpAddress?.ToString());
                 }
             }
-            catch
-            {
-                // Ignore invalid session cookie
-            }
+            catch (Exception ex) { System.Diagnostics.Trace.TraceWarning("[VinaCore] Suppressed error: {0}", ex.Message); }
         }
 
         return new CopilotActorContext(

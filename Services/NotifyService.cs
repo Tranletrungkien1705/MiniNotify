@@ -250,13 +250,13 @@ public class NotifyService(AppDbContext db, ITenantContext? tenant = null, IHttp
     }
 
     // ── Templates & Versioning ──────────────────────────────────────────────
-    public Task<List<Template>> TemplatesAsync() => db.Templates.OrderBy(t => t.Channel).ThenBy(t => t.Name).ToListAsync();
+    public Task<List<Template>> TemplatesAsync() => db.Templates.AsNoTracking().OrderBy(t => t.Channel).ThenBy(t => t.Name).ToListAsync();
     public Task<Template?> GetTemplateAsync(int id) => db.Templates.FirstOrDefaultAsync(t => t.Id == id);
 
     public async Task<(bool ok, string msg, int id)> SaveTemplateAsync(Template t)
     {
         if (string.IsNullOrWhiteSpace(t.Name)) return (false, "Cần tên mẫu.", 0);
-        if (string.IsNullOrWhiteSpace(t.Code)) t.Code = "TPL" + (await db.Templates.CountAsync() + 1).ToString("D3");
+        if (string.IsNullOrWhiteSpace(t.Code)) t.Code = "TPL" + (await db.Templates.AsNoTracking().CountAsync() + 1).ToString("D3");
         t.Code = t.Code.Trim();
         t.Name = t.Name.Trim();
         t.Category = string.IsNullOrWhiteSpace(t.Category) ? "Transactional" : t.Category.Trim();
@@ -337,7 +337,7 @@ public class NotifyService(AppDbContext db, ITenantContext? tenant = null, IHttp
     }
 
     public Task<List<TemplateVersion>> TemplateVersionsAsync(int templateId) =>
-        db.TemplateVersions.Where(v => v.TemplateId == templateId).OrderByDescending(v => v.Version).ToListAsync();
+        db.TemplateVersions.AsNoTracking().Where(v => v.TemplateId == templateId).OrderByDescending(v => v.Version).ToListAsync();
 
     public async Task<(bool ok, string msg)> PublishTemplateVersionAsync(int templateId, int versionId, string? actor = null)
     {
@@ -381,7 +381,7 @@ public class NotifyService(AppDbContext db, ITenantContext? tenant = null, IHttp
                     if (sample != null)
                         foreach (var kv in sample) mergedData[kv.Key] = kv.Value;
                 }
-                catch { /* bỏ qua JSON mẫu lỗi */ }
+                catch (Exception ex) { System.Diagnostics.Trace.TraceWarning("[VinaCore] Suppressed error: {0}", ex.Message); }
             }
         }
 
@@ -412,7 +412,7 @@ public class NotifyService(AppDbContext db, ITenantContext? tenant = null, IHttp
     // ── Notifications ───────────────────────────────────────────────────────
     public Task<List<Notification>> NotificationsAsync(NotiStatus? status, Channel? channel)
     {
-        var q = db.Notifications.AsQueryable();
+        var q = db.Notifications.AsNoTracking();
         if (status.HasValue) q = q.Where(n => n.Status == status.Value);
         if (channel.HasValue) q = q.Where(n => n.Channel == channel.Value);
         return q.OrderByDescending(n => n.Id).Take(500).ToListAsync();
@@ -922,7 +922,7 @@ public class NotifyService(AppDbContext db, ITenantContext? tenant = null, IHttp
     // ── Dead-Letter Queue (DLQ) ─────────────────────────────────────────────
     public async Task<List<Notification>> DlqNotificationsAsync(Channel? channel, string? q, bool includeResolved = false)
     {
-        var query = db.Notifications.Where(n => n.IsDeadLetter || (n.Status == NotiStatus.Failed && n.DlqResolved));
+        var query = db.Notifications.AsNoTracking().Where(n => n.IsDeadLetter || (n.Status == NotiStatus.Failed && n.DlqResolved));
         if (!includeResolved)
             query = query.Where(n => !n.DlqResolved);
         if (channel.HasValue)
@@ -1000,13 +1000,13 @@ public class NotifyService(AppDbContext db, ITenantContext? tenant = null, IHttp
 
     // ── Routing Rules CRUD ──────────────────────────────────────────────────
     public Task<List<RoutingRule>> RoutingRulesAsync() =>
-        db.RoutingRules.OrderBy(r => r.Priority).ThenBy(r => r.Code).ToListAsync();
+        db.RoutingRules.AsNoTracking().OrderBy(r => r.Priority).ThenBy(r => r.Code).ToListAsync();
 
     public async Task<(bool ok, string msg, int id)> SaveRoutingRuleAsync(RoutingRule r)
     {
         if (string.IsNullOrWhiteSpace(r.Name)) return (false, "Cần tên luật định tuyến.", 0);
         r.Code = string.IsNullOrWhiteSpace(r.Code)
-            ? "RULE-" + (await db.RoutingRules.CountAsync() + 1).ToString("D3")
+            ? "RULE-" + (await db.RoutingRules.AsNoTracking().CountAsync() + 1).ToString("D3")
             : r.Code.Trim().ToUpperInvariant();
         r.Name = r.Name.Trim();
         r.EventType = string.IsNullOrWhiteSpace(r.EventType) ? "*" : r.EventType.Trim();
@@ -1051,7 +1051,7 @@ public class NotifyService(AppDbContext db, ITenantContext? tenant = null, IHttp
     }
 
     // ── Orgs CRUD ───────────────────────────────────────────────────────────
-    public Task<List<Org>> OrgsAsync() => db.Orgs.OrderBy(o => o.CreatedAt).ToListAsync();
+    public Task<List<Org>> OrgsAsync() => db.Orgs.AsNoTracking().OrderBy(o => o.CreatedAt).ToListAsync();
 
     public async Task<(bool ok, string msg, Org? org)> CreateOrgAsync(Org o)
     {
@@ -1111,7 +1111,7 @@ public class NotifyService(AppDbContext db, ITenantContext? tenant = null, IHttp
     // ── Dashboard & Delivery/Cost BI ────────────────────────────────────────
     public async Task<NotifyDash> DashboardAsync()
     {
-        var all = await db.Notifications.ToListAsync();
+        var all = await db.Notifications.AsNoTracking().ToListAsync();
         return new NotifyDash(
             all.Count,
             all.Count(n => n.Status == NotiStatus.Sent),
@@ -1253,7 +1253,7 @@ public class NotifyService(AppDbContext db, ITenantContext? tenant = null, IHttp
     // ── Wave 2-3: Audience Segmentation & Omnichannel Campaigns ─────────────
     public async Task<List<AudienceSegment>> AudienceSegmentsAsync(string? q)
     {
-        var list = await db.AudienceSegments.OrderByDescending(x => x.Id).ToListAsync();
+        var list = await db.AudienceSegments.AsNoTracking().OrderByDescending(x => x.Id).ToListAsync();
         if (!string.IsNullOrWhiteSpace(q))
         {
             var k = q.Trim();
@@ -1265,7 +1265,7 @@ public class NotifyService(AppDbContext db, ITenantContext? tenant = null, IHttp
     public async Task<(bool ok, string msg, int id)> SaveAudienceSegmentAsync(AudienceSegment s)
     {
         if (string.IsNullOrWhiteSpace(s.Name)) return (false, "Cần tên phân khúc đối tượng.", 0);
-        s.Code = string.IsNullOrWhiteSpace(s.Code) ? "SEG-" + (await db.AudienceSegments.CountAsync() + 1).ToString("D3") : s.Code.Trim().ToUpperInvariant();
+        s.Code = string.IsNullOrWhiteSpace(s.Code) ? "SEG-" + (await db.AudienceSegments.AsNoTracking().CountAsync() + 1).ToString("D3") : s.Code.Trim().ToUpperInvariant();
         s.Name = s.Name.Trim();
         s.FilterRuleJson = string.IsNullOrWhiteSpace(s.FilterRuleJson) ? "{}" : s.FilterRuleJson.Trim();
         if (s.Id == 0)
@@ -1278,7 +1278,7 @@ public class NotifyService(AppDbContext db, ITenantContext? tenant = null, IHttp
         var ex = await db.AudienceSegments.FirstOrDefaultAsync(x => x.Id == s.Id);
         if (ex == null) return (false, "Không tìm thấy phân khúc.", 0);
         ex.Code = s.Code; ex.Name = s.Name; ex.Description = s.Description; ex.FilterRuleJson = s.FilterRuleJson;
-        ex.EstimatedContacts = await db.AudienceContacts.CountAsync(c => c.SegmentId == ex.Id);
+        ex.EstimatedContacts = await db.AudienceContacts.AsNoTracking().CountAsync(c => c.SegmentId == ex.Id);
         await db.SaveChangesAsync();
         return (true, "Đã cập nhật phân khúc.", ex.Id);
     }
@@ -1296,7 +1296,7 @@ public class NotifyService(AppDbContext db, ITenantContext? tenant = null, IHttp
 
     public async Task<List<AudienceContact>> AudienceContactsAsync(int segmentId, string? q)
     {
-        var query = db.AudienceContacts.Where(c => c.SegmentId == segmentId);
+        var query = db.AudienceContacts.AsNoTracking().Where(c => c.SegmentId == segmentId);
         var list = await query.OrderByDescending(c => c.Id).ToListAsync();
         if (!string.IsNullOrWhiteSpace(q))
         {
@@ -1313,7 +1313,7 @@ public class NotifyService(AppDbContext db, ITenantContext? tenant = null, IHttp
         if (seg == null) return (false, "Không tìm thấy phân khúc Audience.", 0);
         db.AudienceContacts.Add(c);
         await db.SaveChangesAsync();
-        seg.EstimatedContacts = await db.AudienceContacts.CountAsync(x => x.SegmentId == seg.Id);
+        seg.EstimatedContacts = await db.AudienceContacts.AsNoTracking().CountAsync(x => x.SegmentId == seg.Id);
         await db.SaveChangesAsync();
         return (true, "Đã thêm liên hệ vào phân khúc.", c.Id);
     }
@@ -1326,13 +1326,13 @@ public class NotifyService(AppDbContext db, ITenantContext? tenant = null, IHttp
         db.AudienceContacts.Remove(ex);
         await db.SaveChangesAsync();
         var seg = await db.AudienceSegments.FirstOrDefaultAsync(s => s.Id == segId);
-        if (seg != null) { seg.EstimatedContacts = await db.AudienceContacts.CountAsync(x => x.SegmentId == segId); await db.SaveChangesAsync(); }
+        if (seg != null) { seg.EstimatedContacts = await db.AudienceContacts.AsNoTracking().CountAsync(x => x.SegmentId == segId); await db.SaveChangesAsync(); }
         return (true, "Đã xóa liên hệ.");
     }
 
     public async Task<List<Campaign>> CampaignsAsync(string? status, string? q)
     {
-        var query = db.Campaigns.AsQueryable();
+        var query = db.Campaigns.AsNoTracking();
         if (!string.IsNullOrWhiteSpace(status)) query = query.Where(c => c.Status == status.Trim());
         var list = await query.OrderByDescending(c => c.Id).ToListAsync();
         if (!string.IsNullOrWhiteSpace(q))
@@ -1346,12 +1346,12 @@ public class NotifyService(AppDbContext db, ITenantContext? tenant = null, IHttp
     public async Task<(bool ok, string msg, int id)> SaveCampaignAsync(Campaign c)
     {
         if (string.IsNullOrWhiteSpace(c.Name)) return (false, "Cần tên chiến dịch.", 0);
-        c.Code = string.IsNullOrWhiteSpace(c.Code) ? "CMP-" + (await db.Campaigns.CountAsync() + 1).ToString("D4") : c.Code.Trim().ToUpperInvariant();
+        c.Code = string.IsNullOrWhiteSpace(c.Code) ? "CMP-" + (await db.Campaigns.AsNoTracking().CountAsync() + 1).ToString("D4") : c.Code.Trim().ToUpperInvariant();
         c.Name = c.Name.Trim();
         c.TemplateCode = (c.TemplateCode ?? "").Trim();
 
         int targetCount = c.SegmentId.HasValue
-            ? await db.AudienceContacts.CountAsync(x => x.SegmentId == c.SegmentId.Value && !x.IsSuppressed)
+            ? await db.AudienceContacts.AsNoTracking().CountAsync(x => x.SegmentId == c.SegmentId.Value && !x.IsSuppressed)
             : c.TotalTargetCount;
         decimal unitPrice = c.Channel == Channel.Sms ? 750m : c.Channel == Channel.Zalo ? 220m : c.Channel == Channel.Email ? 25m : 0m;
         decimal estCost = targetCount * unitPrice;
@@ -1487,7 +1487,7 @@ public class NotifyService(AppDbContext db, ITenantContext? tenant = null, IHttp
     // ── A/B Template Performance Testing ─────────────────────────────────────
     public async Task<List<AbTemplateTest>> AbTestsAsync(string? q)
     {
-        var list = await db.AbTemplateTests.OrderByDescending(x => x.Id).ToListAsync();
+        var list = await db.AbTemplateTests.AsNoTracking().OrderByDescending(x => x.Id).ToListAsync();
         if (!string.IsNullOrWhiteSpace(q))
         {
             var k = q.Trim();
@@ -1500,7 +1500,7 @@ public class NotifyService(AppDbContext db, ITenantContext? tenant = null, IHttp
     {
         if (string.IsNullOrWhiteSpace(t.Name) || string.IsNullOrWhiteSpace(t.VariantATemplateCode) || string.IsNullOrWhiteSpace(t.VariantBTemplateCode))
             return (false, "Cần tên A/B Test và mã Mẫu A, Mẫu B.", 0);
-        t.Code = string.IsNullOrWhiteSpace(t.Code) ? "AB-" + (await db.AbTemplateTests.CountAsync() + 1).ToString("D3") : t.Code.Trim().ToUpperInvariant();
+        t.Code = string.IsNullOrWhiteSpace(t.Code) ? "AB-" + (await db.AbTemplateTests.AsNoTracking().CountAsync() + 1).ToString("D3") : t.Code.Trim().ToUpperInvariant();
         t.SplitPctA = Math.Clamp(t.SplitPctA, 10, 90);
         if (t.Id == 0)
         {
@@ -1574,7 +1574,7 @@ public class NotifyService(AppDbContext db, ITenantContext? tenant = null, IHttp
 
     // ── Provider SLA & Circuit Breaker ──────────────────────────────────────
     public Task<List<ProviderHealth>> ProviderHealthsAsync() =>
-        db.ProviderHealths.OrderBy(p => p.Channel).ThenBy(p => p.ProviderCode).ToListAsync();
+        db.ProviderHealths.AsNoTracking().OrderBy(p => p.Channel).ThenBy(p => p.ProviderCode).ToListAsync();
 
     public async Task<(bool ok, string msg, ProviderHealth? health)> TripProviderCircuitAsync(string providerCode, string? reason)
     {
@@ -1621,7 +1621,7 @@ public class NotifyService(AppDbContext db, ITenantContext? tenant = null, IHttp
     // ── Webhook Signature Verification (HMAC-SHA256) & Replay Studio ────────
     public async Task<List<WebhookEventLog>> WebhookLogsAsync(string? q)
     {
-        var list = await db.WebhookEventLogs.OrderByDescending(w => w.Id).ToListAsync();
+        var list = await db.WebhookEventLogs.AsNoTracking().OrderByDescending(w => w.Id).ToListAsync();
         if (!string.IsNullOrWhiteSpace(q))
         {
             var k = q.Trim();
@@ -1736,9 +1736,10 @@ public class NotifyService(AppDbContext db, ITenantContext? tenant = null, IHttp
             if (ips.Any(IsPrivateOrReservedIp))
             { reason = "Tên miền trỏ về IP nội bộ (SSRF guard)."; return false; }
         }
-        catch (SocketException)
+        catch (SocketException ex)
         {
             // Cho phép các domain hợp lệ trong môi trường test/offline trừ khi bị chặn danh sách nội bộ ở trên.
+            Console.Error.WriteLine($"[MiniNotify] NotifyService.IsSafeWebhookUrl DNS lookup fallback: {ex.Message}");
         }
         return true;
     }

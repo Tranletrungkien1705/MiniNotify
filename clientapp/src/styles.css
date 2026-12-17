@@ -121,7 +121,6 @@ tbody tr.clickable:hover { background: var(--brand-soft); }
 .row-arrow { color: var(--text-muted); font-size: 14px; transition: transform .12s, color .12s; }
 tbody tr.clickable:hover .row-arrow { color: var(--brand); transform: translateX(2px); }
 .cell-ellipsis { display: block; max-width: 100%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.cell-preview { max-width: 240px; width: 240px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .right { text-align: right !important; }
 .center { text-align: center !important; }
 .row { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
@@ -136,7 +135,6 @@ tbody tr.clickable:hover .row-arrow { color: var(--brand); transform: translateX
 .badge.danger  { background: var(--err-bg); color: var(--err); border-color: var(--err-border); }
 .badge.info    { background: var(--info-bg); color: var(--info); border-color: var(--info-border); }
 .badge.primary { background: var(--brand-soft); color: var(--brand); border-color: var(--brand-border); }
-.badge.dark    { background: #e2e8f0; color: #334155; }
 .badge.secondary, .pill { background: #f1f5f9; color: #475569; border-color: #e2e8f0; }
 
 .flash { display: flex; align-items: center; justify-content: space-between; gap: 10px; padding: 10px 14px; border-radius: 9px; margin-bottom: 14px; font-size: 13px; font-weight: 500; border: 1px solid transparent; }
@@ -170,11 +168,6 @@ tbody tr.clickable:hover .row-arrow { color: var(--brand); transform: translateX
 .dl-item { background: var(--surface-subtle); border: 1px solid var(--border); border-radius: 8px; padding: 8px 11px; }
 .dl-item .k { display: block; font-size: 10.5px; color: var(--text-muted); font-weight: 600; text-transform: uppercase; letter-spacing: 0.03em; }
 .dl-item .v { display: block; font-size: 13px; font-weight: 600; margin-top: 2px; overflow-wrap: anywhere; }
-
-.preview-card {
-  background: linear-gradient(135deg, #f0fdfa 0%, #ffffff 100%);
-  border: 1px solid var(--brand-border); border-radius: 12px; padding: 14px 16px;
-}
 .sms-counter {
   display: flex; flex-wrap: wrap; gap: 8px; align-items: center;
   background: var(--surface-subtle); border: 1px solid var(--border); border-radius: 8px; padding: 8px 12px; font-size: 12px;
