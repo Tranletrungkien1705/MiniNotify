@@ -15,6 +15,38 @@
   ],
   "rewrites": [
     {
+      "source": "/healthz",
+      "destination": "/api/notify-hot"
+    },
+    {
+      "source": "/health",
+      "destination": "/api/notify-hot"
+    },
+    {
+      "source": "/api/auth/config",
+      "destination": "/api/notify-hot"
+    },
+    {
+      "source": "/api/summary",
+      "destination": "/api/notify-hot"
+    },
+    {
+      "source": "/api/v1/dashboard",
+      "destination": "/api/notify-hot"
+    },
+    {
+      "source": "/api/v1/templates",
+      "destination": "/api/notify-hot"
+    },
+    {
+      "source": "/api/v1/reports/notify-bi",
+      "destination": "/api/notify-hot"
+    },
+    {
+      "source": "/api/v1/providers/health",
+      "destination": "/api/notify-hot"
+    },
+    {
       "source": "/api/auth/:path*",
       "destination": "https://mininotify-take.onrender.com/api/auth/:path*?vcOrigin=https%3A%2F%2Fvinacore-mininotify.vercel.app"
     },
