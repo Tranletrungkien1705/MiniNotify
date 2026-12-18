@@ -320,7 +320,7 @@ export function AbTestsPage() {
         const exportRows = tplVersions.length > 0
           ? tplVersions.map(v => ({
               code: activeTpl?.code || '',
-              version: `v${v.versionNumber}`,
+              version: `v${v.version ?? 1}`,
               subject: v.subject || '—',
               body: v.body || '',
               changeNote: v.changeNote || '—',
@@ -365,7 +365,7 @@ export function AbTestsPage() {
         const exportRows = tplVersions.length > 0
           ? tplVersions.map(v => ({
               code: activeTpl?.code || '',
-              version: `v${v.versionNumber}`,
+              version: `v${v.version ?? 1}`,
               subject: v.subject || '—',
               changeNote: v.changeNote || '—',
               status: v.isPublished ? 'Đã Publish' : 'Chờ duyệt 4 mắt'
@@ -450,7 +450,7 @@ export function AbTestsPage() {
               <tbody>
                 {tplVersions.map(v => (
                   <tr key={v.id}>
-                    <td className="mono"><strong>v{v.versionNumber}</strong></td>
+                    <td className="mono"><strong>v{v.version ?? 1}</strong></td>
                     <td>{v.subject || '—'}</td>
                     <td className="muted">{v.body}</td>
                     <td className="muted">{v.changeNote || '—'}</td>
@@ -463,7 +463,7 @@ export function AbTestsPage() {
                           setTplVersions(vr.data || [])
                           return r
                         })}>
-                          Duyệt &amp; Publish v{v.versionNumber}
+                          Duyệt &amp; Publish v{v.version ?? 1}
                         </button>
                       ) : <span className="muted">Đang chạy Live</span>}
                     </td>
