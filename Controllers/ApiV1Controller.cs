@@ -87,14 +87,14 @@ public class ApiV1Controller(INotifyService svc, ICache cache, ITenantContext te
     [HttpPost("templates/{id:int}/preview")]
     public async Task<IActionResult> PreviewTemplateById(int id, [FromBody] TemplatePreviewReq? r)
     {
-        var res = await svc.PreviewTemplateAsync(id, (Channel)(r?.Channel ?? 0), r?.Subject, r?.Body, r?.Data);
+        var res = await svc.PreviewTemplateAsync(id, r?.Channel.HasValue == true ? (Channel)r.Channel.Value : null, r?.Subject, r?.Body, r?.Data);
         return Ok(res);
     }
 
     [HttpPost("templates/preview")]
     public async Task<IActionResult> PreviewTemplateAdhoc([FromBody] TemplatePreviewReq r)
     {
-        var res = await svc.PreviewTemplateAsync(r.Id > 0 ? r.Id : null, (Channel)r.Channel, r.Subject, r.Body, r.Data);
+        var res = await svc.PreviewTemplateAsync(r.Id > 0 ? r.Id : null, r.Channel.HasValue ? (Channel)r.Channel.Value : null, r.Subject, r.Body, r.Data);
         return Ok(res);
     }
 
@@ -590,7 +590,7 @@ public class ApiV1Controller(INotifyService svc, ICache cache, ITenantContext te
         n.IsDeadLetter, n.DlqReason, n.DlqResolved, n.DlqResolvedAt,
         n.SegmentsCount, n.UnitCostVnd, n.FallbackUsed,
         fallbackFromChannelText = n.FallbackFromChannel.HasValue ? Ui.Chan(n.FallbackFromChannel.Value).text : null,
-        n.ParentNotificationId, n.EventType, n.Priority, n.TemplateVersion,
+        n.ParentNotificationId, n.CampaignId, n.EventType, n.Priority, n.TemplateVersion,
         n.SentAt, n.DeliveredAt, n.CreatedAt, template = n.TemplateName
     };
 }
@@ -608,7 +608,7 @@ public record DashDto(
 public record ByChannelDto(string Channel, int Count);
 
 public class TemplateReq { public int Id { get; set; } public string? Code { get; set; } public string Name { get; set; } = ""; public int Channel { get; set; } public string? Category { get; set; } public string? Subject { get; set; } public string? Body { get; set; } public string? ExternalTemplateId { get; set; } public string? SampleDataJson { get; set; } public string? ApprovalStatus { get; set; } public bool Active { get; set; } = true; }
-public class TemplatePreviewReq { public int Id { get; set; } public int Channel { get; set; } public string? Subject { get; set; } public string? Body { get; set; } public Dictionary<string, string>? Data { get; set; } }
+public class TemplatePreviewReq { public int Id { get; set; } public int? Channel { get; set; } public string? Subject { get; set; } public string? Body { get; set; } public Dictionary<string, string>? Data { get; set; } }
 public class SendReq { public int Channel { get; set; } public string? To { get; set; } public string? Subject { get; set; } public string? Body { get; set; } }
 public class SendTemplateReq { public string? Code { get; set; } public string? To { get; set; } public Dictionary<string, string>? Data { get; set; } }
 public class SendBatchReq { public string? TemplateCode { get; set; } public int Channel { get; set; } public List<string>? Recipients { get; set; } public string? Subject { get; set; } public string? Body { get; set; } public Dictionary<string, string>? Data { get; set; } }

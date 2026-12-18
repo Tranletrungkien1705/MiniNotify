@@ -70,7 +70,7 @@ public interface INotifyService
     Task<(bool ok, string msg)> DeleteTemplateAsync(int id);
     Task<List<TemplateVersion>> TemplateVersionsAsync(int templateId);
     Task<(bool ok, string msg)> PublishTemplateVersionAsync(int templateId, int versionId, string? actor = null);
-    Task<TemplatePreviewResult> PreviewTemplateAsync(int? id, Channel channel, string? subject, string? body, Dictionary<string, string>? data);
+    Task<TemplatePreviewResult> PreviewTemplateAsync(int? id, Channel? channel, string? subject, string? body, Dictionary<string, string>? data);
 
     Task<List<Notification>> NotificationsAsync(NotiStatus? status, Channel? channel);
     Task<Notification?> GetNotificationAsync(int id);
@@ -360,11 +360,11 @@ public class NotifyService(AppDbContext db, ITenantContext? tenant = null, IHttp
         return (true, $"Đã kích hoạt phiên bản v{ver.Version} cho mẫu {tpl.Code}.");
     }
 
-    public async Task<TemplatePreviewResult> PreviewTemplateAsync(int? id, Channel channel, string? subject, string? body, Dictionary<string, string>? data)
+    public async Task<TemplatePreviewResult> PreviewTemplateAsync(int? id, Channel? channel, string? subject, string? body, Dictionary<string, string>? data)
     {
         string subj = subject ?? "";
         string bd = body ?? "";
-        Channel ch = channel;
+        Channel ch = channel ?? Channel.Email;
         var mergedData = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
 
         if (id is > 0)
@@ -372,7 +372,7 @@ public class NotifyService(AppDbContext db, ITenantContext? tenant = null, IHttp
             var tpl = await db.Templates.FirstOrDefaultAsync(t => t.Id == id.Value);
             if (tpl != null)
             {
-                ch = tpl.Channel;
+                if (!channel.HasValue) ch = tpl.Channel;
                 if (string.IsNullOrWhiteSpace(subj)) subj = tpl.Subject;
                 if (string.IsNullOrWhiteSpace(bd)) bd = tpl.Body;
                 try

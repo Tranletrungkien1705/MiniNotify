@@ -173,7 +173,7 @@ export function ProvidersPage() {
                 <tr key={o.id}>
                   <td className="mono" style={{ fontWeight: 700 }}>{o.code}</td>
                   <td><strong>{o.name}</strong></td>
-                  <td className="mono muted">{o.apiKey ? `${o.apiKey.slice(0, 14)}...` : '—'}</td>
+                  <td className="mono muted">{o.apiKeyMasked || '—'}</td>
                   <td><Badge text={o.isActive ? 'Hoạt động' : 'Tạm khóa'} css={o.isActive ? 'success' : 'secondary'} /></td>
                   <td className="right">
                     <button type="button" className="btn ghost xs" onClick={async () => { await api.switchOrg(o.id); window.location.reload() }}>

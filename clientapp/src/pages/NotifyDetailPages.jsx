@@ -560,7 +560,8 @@ export function CampaignDetailPage() {
       if (found) {
         const matched = notifs.filter(
           (n) =>
-            (found.templateCode && String(n.templateCode || '').toLowerCase() === String(found.templateCode).toLowerCase()) ||
+            (found.id && n.campaignId === found.id) ||
+            (found.templateCode && String(n.template || '').toLowerCase() === String(found.templateCode).toLowerCase()) ||
             (found.code && String(n.body || n.subject || '').toLowerCase().includes(String(found.code).toLowerCase()))
         )
         setNotifications(matched.length > 0 ? matched : notifs.slice(0, 15))
@@ -598,9 +599,9 @@ export function CampaignDetailPage() {
         { header: 'Thời gian', key: 'createdAt', width: 20 }
       ],
       rows: notifications.map((n) => ({
-        recipient: n.recipient || n.to,
+        recipient: n.toAddress || '—',
         channelText: n.channelText || CHANNELS[n.channel] || '—',
-        templateCode: n.templateCode || '—',
+        templateCode: n.template || '—',
         statusText: n.statusText || NSTATUS[n.status] || String(n.status),
         createdAt: fmtDateTime(n.createdAt)
       }))
@@ -616,7 +617,7 @@ export function CampaignDetailPage() {
         { header: 'Thời gian', key: 'createdAt', width: 20 }
       ],
       rows: notifications.map((n) => ({
-        recipient: n.recipient || n.to,
+        recipient: n.toAddress || '—',
         channelText: n.channelText || CHANNELS[n.channel] || '—',
         statusText: n.statusText || NSTATUS[n.status] || String(n.status),
         createdAt: fmtDateTime(n.createdAt)
@@ -748,9 +749,9 @@ export function CampaignDetailPage() {
             <tbody>
               {notifications.map((n) => (
                 <tr key={n.id}>
-                  <td className="mono" style={{ fontWeight: 600 }}>{n.recipient || n.to}</td>
+                  <td className="mono" style={{ fontWeight: 600 }}>{n.toAddress || '—'}</td>
                   <td><span className="badge primary">{n.channelText || CHANNELS[n.channel] || '—'}</span></td>
-                  <td className="mono">{n.templateCode || '—'}</td>
+                  <td className="mono">{n.template || '—'}</td>
                   <td className="muted"><span className="cell-ellipsis" title={n.body}>{n.subject || n.body}</span></td>
                   <td>
                     <Badge
