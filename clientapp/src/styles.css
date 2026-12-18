@@ -113,8 +113,9 @@ input[type="checkbox"], input[type="radio"] { width: auto; accent-color: var(--b
 
 .table-wrap { width: 100%; max-width: 100%; overflow-x: auto; -webkit-overflow-scrolling: touch; border: 1px solid var(--border); border-radius: var(--radius); background: #fff; }
 table { width: 100%; border-collapse: collapse; font-size: 12.5px; table-layout: fixed; }
-thead th { position: sticky; top: 0; background: #f8fafc; color: #334155; font-size: 11px; font-weight: 700; text-transform: uppercase; letter-spacing: 0.03em; text-align: left; padding: 9px 10px; border-bottom: 1px solid var(--border); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
-tbody td { padding: 9px 10px; border-bottom: 1px solid #f1f5f9; color: var(--text); vertical-align: middle; overflow: hidden; }
+body .table-wrap > table { table-layout: fixed; }
+thead th { position: sticky; top: 0; background: #f8fafc; color: #334155; font-size: 11px; font-weight: 700; text-transform: uppercase; letter-spacing: 0.03em; text-align: left; padding: 8px 8px; border-bottom: 1px solid var(--border); white-space: normal; word-break: break-word; overflow-wrap: anywhere; }
+tbody td { padding: 8px 8px; border-bottom: 1px solid #f1f5f9; color: var(--text); vertical-align: middle; overflow: hidden; word-break: break-word; overflow-wrap: anywhere; }
 tbody tr:last-child td { border-bottom: none; }
 tbody tr.clickable { cursor: pointer; transition: background .12s; }
 tbody tr.clickable:hover { background: var(--brand-soft); }
