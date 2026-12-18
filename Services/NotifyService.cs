@@ -200,7 +200,7 @@ public class NotifyService(AppDbContext db, ITenantContext? tenant = null, IHttp
     private const string Gsm7ExtendedChars =
         "@£$¥èéùìòÇ\nØø\rÅåΔ_ΦΓΛΩΠΨΣΘΞ\x1BÆæßÉ !\"#¤%&'()*+,-./0123456789:;<=>?¡ABCDEFGHIJKLMNOPQRSTUVWXYZÄÖÑÜ§¿abcdefghijklmnopqrstuvwxyzäöñüà^{}\\[~]|€";
 
-    public static int NormalizePageSize(int? size) => size is 15 or 25 or 50 ? size.Value : 15;
+    public static int NormalizePageSize(int? size) => Math.Clamp(size ?? 15, 1, 200);
 
     public static PagedResult<T> Paginate<T>(IReadOnlyList<T> all, int page, int pageSize)
     {
@@ -303,10 +303,14 @@ public class NotifyService(AppDbContext db, ITenantContext? tenant = null, IHttp
 
         if (contentChanged)
         {
-            var prevMax = await db.TemplateVersions
+            var existingVersions = await db.TemplateVersions
+                .AsTracking() // vinacore:tracked-write
                 .Where(v => v.TemplateId == ex.Id)
-                .Select(v => (int?)v.Version)
-                .MaxAsync() ?? ex.Version;
+                .ToListAsync();
+            foreach (var v in existingVersions) v.IsPublished = false;
+            var prevMax = existingVersions.Count > 0
+                ? existingVersions.Max(v => v.Version)
+                : ex.Version;
             ex.Version = Math.Max(ex.Version, prevMax) + 1;
             db.TemplateVersions.Add(new TemplateVersion
             {
@@ -479,7 +483,7 @@ public class NotifyService(AppDbContext db, ITenantContext? tenant = null, IHttp
         if (!string.IsNullOrWhiteSpace(req.TemplateCode))
             primaryTpl = await db.Templates.FirstOrDefaultAsync(t => t.Code == req.TemplateCode.Trim() && t.Active);
 
-        var chain = ParseFallbackChain(rule?.FallbackChain, req.PreferredChannel ?? primaryTpl?.Channel ?? rule?.PrimaryChannel ?? Channel.Zalo);
+        var chain = ParseFallbackChain(rule?.FallbackChain, rule?.PrimaryChannel ?? req.PreferredChannel ?? primaryTpl?.Channel ?? Channel.Zalo);
         var data = req.Data ?? new();
 
         string baseSubject = primaryTpl != null ? Render(primaryTpl.Subject, data) : (req.Subject ?? "");

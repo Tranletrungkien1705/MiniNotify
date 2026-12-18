@@ -165,7 +165,7 @@ export function TemplateDetailPage() {
     }
     setLoading(true)
     try {
-      const r = await api.templates({ page: 1, pageSize: 200 })
+      const r = await api.templates()
       const items = r.data?.items || r.data || []
       const found = items.find((x) => String(x.id) === String(id) || String(x.code).toLowerCase() === String(id).toLowerCase())
       if (!found) {
@@ -547,7 +547,7 @@ export function CampaignDetailPage() {
     setLoading(true)
     try {
       const [rc, rs, rn] = await Promise.all([
-        api.campaigns({ page: 1, pageSize: 200 }),
+        api.campaigns(),
         api.audiences(),
         api.notifications({ page: 1, pageSize: 100 })
       ])
