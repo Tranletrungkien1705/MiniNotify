@@ -345,6 +345,11 @@ public class ApiV1Controller(INotifyService svc, ICache cache, ITenantContext te
     public async Task<IActionResult> RotateOrgKey(Guid id)
     {
         var (ok, msg, org) = await svc.RotateOrgKeyAsync(id);
+        if (ok && org != null && id == tenant.OrgId)
+        {
+            var opts = new CookieOptions { IsEssential = true, HttpOnly = false, SameSite = SameSiteMode.Lax, Path = "/", Expires = DateTimeOffset.UtcNow.AddDays(30) };
+            Response.Cookies.Append(TenantContext.CookieName, org.ApiKey, opts);
+        }
         return ok ? Ok(new { ok, msg, apiKey = org!.ApiKey, apiKeyMasked = MaskKey(org.ApiKey) }) : BadRequest(new { error = msg });
     }
 

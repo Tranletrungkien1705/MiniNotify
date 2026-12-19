@@ -1029,6 +1029,8 @@ public class NotifyService(AppDbContext db, ITenantContext? tenant = null, IHttp
 
         var ex = await db.RoutingRules.FirstOrDefaultAsync(x => x.Id == r.Id);
         if (ex == null) return (false, "Không tìm thấy luật định tuyến.", 0);
+        if (await db.RoutingRules.AnyAsync(x => x.Id != ex.Id && x.Code == r.Code))
+            return (false, "Mã luật định tuyến đã tồn tại.", 0);
         ex.Code = r.Code;
         ex.Name = r.Name;
         ex.EventType = r.EventType;

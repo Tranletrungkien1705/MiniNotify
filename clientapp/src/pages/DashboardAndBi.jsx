@@ -31,7 +31,9 @@ export function Dashboard() {
         api.orgs({ page: 1, pageSize: 1 }).catch(() => ({ data: { totalCount: 1 } }))
       ])
       setD(rd.data)
-      setRows(rn.data?.items || rn.data || [])
+      const nextRows = rn.data?.items || rn.data || []
+      setRows(nextRows)
+      setSelected(prev => prev ? (nextRows.find(x => x.id === prev.id) || prev) : null)
       const tList = rt.data?.items || rt.data || []
       const abList = rab.data?.items || rab.data || []
       const cList = rc.data?.items || rc.data || []
