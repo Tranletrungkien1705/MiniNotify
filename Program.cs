@@ -153,12 +153,19 @@ app.UseCors();
 app.UseVinaSsoSilentRefresh();
 app.UseAuthentication();
 
+app.Use(async (ctx, next) =>
+{
+    if (ctx.Request.Path.StartsWithSegments("/api") && !ctx.Request.Path.StartsWithSegments("/api/auth"))
+        await seedState.EnsureReadyAsync(app.Services, ctx.RequestAborted);
+    await next();
+});
+
 // Resolve tenant from X-Api-Key (must run before authorization so a valid key satisfies the policy).
 app.Use(async (ctx, next) =>
 {
     var key = ctx.Request.Headers["X-Api-Key"].FirstOrDefault();
     if (string.IsNullOrWhiteSpace(key)) ctx.Request.Cookies.TryGetValue(TenantContext.CookieName, out key);
-    if (!string.IsNullOrWhiteSpace(key) && ctx.Request.Path.StartsWithSegments("/api"))
+    if (!string.IsNullOrWhiteSpace(key) && ctx.Request.Path.StartsWithSegments("/api") && !ctx.Request.Path.StartsWithSegments("/api/auth"))
     {
         using var lookup = app.Services.CreateScope();
         var ldb = lookup.ServiceProvider.GetRequiredService<AppDbContext>();
@@ -173,13 +180,6 @@ app.Use(async (ctx, next) =>
 });
 
 app.UseAuthorization();
-
-app.Use(async (ctx, next) =>
-{
-    if (ctx.Request.Path.StartsWithSegments("/api") && !ctx.Request.Path.StartsWithSegments("/api/auth"))
-        await seedState.EnsureReadyAsync(app.Services, ctx.RequestAborted);
-    await next();
-});
 
 app.MapGet("/api/whoami", (ClaimsPrincipal u) => Results.Ok(new
 {

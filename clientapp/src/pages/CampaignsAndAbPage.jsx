@@ -39,8 +39,8 @@ export function CampaignsPage() {
   useEffect(() => { load(page, pageSize) }, [page, pageSize, status, tab])
 
   const runAction = async (fn) => {
-    try { const r = await fn(); setMsg({ ok: true, text: r.data.msg }); load() }
-    catch (e) { setMsg({ ok: false, text: e.message }) }
+    try { const r = await fn(); setMsg({ ok: true, text: r.data.msg }); load(); return true }
+    catch (e) { setMsg({ ok: false, text: e.message }); return false }
   }
 
   const campRows = campPaged.items || []
@@ -210,7 +210,7 @@ export function CampaignsPage() {
         <Modal title={editCamp.id ? `Sửa chiến dịch ${editCamp.code}` : 'Tạo Chiến dịch Đa kênh Mới'} onClose={() => setEditCamp(null)}
           footer={<><button type="button" className="btn gray sm" onClick={() => setEditCamp(null)}>Hủy</button><button type="button" className="btn sm" onClick={() => {
             const p = { ...editCamp, channel: Number(editCamp.channel), segmentId: editCamp.segmentId ? Number(editCamp.segmentId) : null }
-            runAction(() => api.saveCampaign(p)).then(() => setEditCamp(null))
+            runAction(() => api.saveCampaign(p)).then(ok => { if (ok) setEditCamp(null) })
           }}>Lưu chiến dịch</button></>}>
           <div className="form-grid">
             <Field label="Mã chiến dịch"><input className="mono" value={editCamp.code || ''} onChange={e => setEditCamp({ ...editCamp, code: e.target.value })} placeholder="CMP-2612-VIP" /></Field>
@@ -242,7 +242,7 @@ export function CampaignsPage() {
 
       {schedCamp && (
         <Modal title={`Hẹn giờ Chiến dịch ${schedCamp.code}`} onClose={() => setSchedCamp(null)}
-          footer={<button type="button" className="btn sm" onClick={() => runAction(() => api.scheduleCampaign(schedCamp.id, { scheduledAt: schedTime || null, respectQuietHours: schedQuiet })).then(() => setSchedCamp(null))}>Xác nhận Lên lịch</button>}>
+          footer={<button type="button" className="btn sm" onClick={() => runAction(() => api.scheduleCampaign(schedCamp.id, { scheduledAt: schedTime || null, respectQuietHours: schedQuiet })).then(ok => { if (ok) setSchedCamp(null) })}>Xác nhận Lên lịch</button>}>
           <Field label="Thời điểm phát tin dự kiến">
             <input type="datetime-local" value={schedTime} onChange={e => setSchedTime(e.target.value)} />
           </Field>
@@ -255,7 +255,7 @@ export function CampaignsPage() {
 
       {editSeg && (
         <Modal title="Tạo Phân khúc Audience Mới" onClose={() => setEditSeg(null)}
-          footer={<button type="button" className="btn sm" onClick={() => runAction(() => api.saveAudience(editSeg)).then(() => setEditSeg(null))}>Lưu phân khúc</button>}>
+          footer={<button type="button" className="btn sm" onClick={() => runAction(() => api.saveAudience(editSeg)).then(ok => { if (ok) setEditSeg(null) })}>Lưu phân khúc</button>}>
           <div className="form-grid">
             <Field label="Mã Segment"><input className="mono" value={editSeg.code} onChange={e => setEditSeg({ ...editSeg, code: e.target.value })} placeholder="SEG-VIP" /></Field>
             <Field label="Tên phân khúc *"><input value={editSeg.name} onChange={e => setEditSeg({ ...editSeg, name: e.target.value })} /></Field>
@@ -305,8 +305,8 @@ export function AbTestsPage() {
   }, [selectedTplId])
 
   const act = async (fn) => {
-    try { const r = await fn(); setMsg({ ok: true, text: r.data.msg }); load() }
-    catch (e) { setMsg({ ok: false, text: e.message }) }
+    try { const r = await fn(); setMsg({ ok: true, text: r.data.msg }); load(); return true }
+    catch (e) { setMsg({ ok: false, text: e.message }); return false }
   }
 
   const rows = paged.items || []
@@ -539,7 +539,7 @@ export function AbTestsPage() {
 
       {editing && (
         <Modal title="Cấu hình Thử nghiệm A/B Mẫu Tin" onClose={() => setEditing(null)}
-          footer={<button type="button" className="btn sm" onClick={() => act(() => api.saveAbTest({ ...editing, channel: Number(editing.channel), splitPctA: Number(editing.splitPctA) })).then(() => setEditing(null))}>Lưu A/B Test</button>}>
+          footer={<button type="button" className="btn sm" onClick={() => act(() => api.saveAbTest({ ...editing, channel: Number(editing.channel), splitPctA: Number(editing.splitPctA) })).then(ok => { if (ok) setEditing(null) })}>Lưu A/B Test</button>}>
           <div className="form-grid">
             <Field label="Mã Test"><input className="mono" value={editing.code} onChange={e => setEditing({ ...editing, code: e.target.value })} placeholder="AB-2026-01" /></Field>
             <Field label="Tên thử nghiệm *"><input value={editing.name} onChange={e => setEditing({ ...editing, name: e.target.value })} /></Field>

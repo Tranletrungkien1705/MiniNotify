@@ -229,8 +229,8 @@ function Layout({ orgState, reloadOrgs }) {
     return q ? all.filter(x => x.label.toLowerCase().includes(q) || x.cat.toLowerCase().includes(q)) : all
   }, [cmdQ])
 
-  const EXPORT_ROUTES = ['/notifications', '/dlq', '/reports', '/campaigns', '/audiences', '/templates', '/routing', '/masters/orgs']
-  const exportAllowed = EXPORT_ROUTES.some(r => loc.pathname === r || loc.pathname.startsWith(`${r}/`))
+  const EXPORT_ROUTES = ['/', '/notifications', '/dlq', '/reports', '/campaigns', '/audiences', '/ab-tests', '/providers', '/webhooks', '/send', '/templates', '/routing', '/masters/orgs']
+  const exportAllowed = EXPORT_ROUTES.some(r => r === '/' ? loc.pathname === '/' : (loc.pathname === r || loc.pathname.startsWith(`${r}/`)))
   const canExcel = exportAllowed && !!exportConfig?.onExportExcel
   const canPdf = exportAllowed && !!exportConfig?.onExportPdf
 
