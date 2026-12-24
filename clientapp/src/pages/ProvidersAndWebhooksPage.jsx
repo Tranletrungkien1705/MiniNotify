@@ -89,7 +89,7 @@ export function ProvidersPage() {
       <Flash msg={msg} />
       <div className="kpi-grid">
         <div className="kpi">
-          <div className="kpi-top"><span className="kpi-label">Nhà cung cấp Hoạt động (Closed)</span><div className="kpi-icon"><Icon name="shield" size={17} /></div></div>
+          <div className="kpi-top"><span className="kpi-label">Nhà cung cấp đang chạy</span><div className="kpi-icon"><Icon name="shield" size={17} /></div></div>
           <div className="kpi-val" style={{ color: 'var(--ok)' }}>{closedCnt} / {rows.length}</div>
           <div className="kpi-sub"><span>Sẵn sàng tiếp nhận lưu lượng chính</span></div>
         </div>
@@ -133,7 +133,7 @@ export function ProvidersPage() {
                 <tr key={p.id}>
                   <td className="mono" style={{ fontWeight: 700 }}>{p.providerCode}</td>
                   <td><span className="badge primary">{p.channelText}</span></td>
-                  <td><Badge text={p.circuitState} css={p.circuitState === 'Closed' ? 'success' : p.circuitState === 'HalfOpen' ? 'warning' : 'danger'} /></td>
+                  <td><Badge text={{ Closed: 'Đang chạy', HalfOpen: 'Đang thử lại', Open: 'Đang ngắt' }[p.circuitState] || p.circuitState} css={p.circuitState === 'Closed' ? 'success' : p.circuitState === 'HalfOpen' ? 'warning' : 'danger'} /></td>
                   <td className="right tnum">
                     <strong style={{ color: p.avgLatencyMs <= p.slaTargetMs ? 'var(--ok)' : 'var(--err)' }}>{p.avgLatencyMs}ms</strong> / {p.slaTargetMs}ms
                   </td>
@@ -141,7 +141,7 @@ export function ProvidersPage() {
                   <td className="muted">{p.lastErrorCode ? `[${p.lastErrorCode}] ${p.lastErrorReason}` : 'Ổn định'}</td>
                   <td className="right">
                     <div className="row" style={{ justifyContent: 'flex-end', gap: 5 }}>
-                      <button type="button" className="btn ghost xs" onClick={() => act(() => api.probeProvider(p.providerCode))}>Probe</button>
+                      <button type="button" className="btn ghost xs" onClick={() => act(() => api.probeProvider(p.providerCode))}>Đo thử</button>
                       {p.circuitState !== 'Open'
                         ? <button type="button" className="btn danger xs" onClick={() => act(() => api.tripProvider(p.providerCode, 'Ngắt mạch kiểm thử từ Admin'))}>Ngắt (Trip Open)</button>
                         : <button type="button" className="btn success xs" onClick={() => act(() => api.resetProvider(p.providerCode))}>Đóng lại (Reset)</button>
@@ -270,7 +270,7 @@ export function WebhooksPage() {
       <div className="card">
         <div className="card-header">
           <div>
-            <h1 className="card-title">Webhook Signature Verification (HMAC-SHA256) &amp; Replay Studio</h1>
+            <h1 className="card-title">Ký, kiểm chữ ký và gửi lại webhook</h1>
             <div className="muted">Kiểm chứng chữ ký số HMAC-SHA256 chống giả mạo payload, kiểm tra SSRF &amp; Replay lại sự kiện webhook thất bại</div>
           </div>
         </div>
@@ -324,7 +324,7 @@ export function WebhooksPage() {
                   <td className="right tnum">{w.attemptCount}</td>
                   <td className="muted tnum">{fmtDateTime(w.replayedAt || w.createdAt)}</td>
                   <td className="right">
-                    <button type="button" className="btn ghost xs" onClick={() => replay(w.id)}><Icon name="refresh" size={12} /> Replay</button>
+                    <button type="button" className="btn ghost xs" onClick={() => replay(w.id)}><Icon name="refresh" size={12} /> Gửi lại</button>
                   </td>
                 </tr>
               ))}

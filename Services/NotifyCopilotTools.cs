@@ -76,7 +76,7 @@ public static class NotifyActorAuth
 
             var mappedRoles = rawRoles.Count > 0
                 ? rawRoles.SelectMany(MapRole).Distinct(StringComparer.OrdinalIgnoreCase).ToList()
-                : ["Marketing"];
+                : ["User"];
 
             return new CopilotActorContext(
                 UserId: uid,
@@ -428,7 +428,7 @@ public sealed class NotifySendTestNotificationDraftTool(IServiceScopeFactory sco
 
         return new CopilotToolResult(
             Summary: res.ok
-                ? $"Đã gửi thử thông báo **{entityCode}** qua kênh **{Ui.Chan(saved?.Channel ?? channel).text}** tới `{target}` (Trạng thái: {res.status}, Chi phí: {(saved?.UnitCostVnd ?? 0m):N0}đ)."
+                ? $"{(saved?.ResultCode == NotifyService.SimCode ? "Chưa gửi tới khách, chỉ lưu" : "Đã gửi thử")} thông báo **{entityCode}** qua kênh **{Ui.Chan(saved?.Channel ?? channel).text}** tới `{target}` (Trạng thái: {res.status}, Chi phí: {(saved?.UnitCostVnd ?? 0m):N0}đ)."
                 : $"Gửi thử thông báo #{res.id} thất bại ({res.status}): {res.msg}",
             Table: new CopilotTableData(
                 "Kết quả gửi thử thông báo",

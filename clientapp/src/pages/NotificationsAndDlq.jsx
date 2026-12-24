@@ -25,8 +25,8 @@ export function NotificationDetailDrawer({ n, onClose, onChanged }) {
             <Icon name="trash" size={14} /> Xóa nhật ký
           </button>
           <div className="row" style={{ gap: 8 }}>
-            {n.status === 3 && <button type="button" className="btn sm" onClick={() => act(() => api.retry(n.id))}><Icon name="refresh" size={14} /> Gửi lại (Retry)</button>}
-            {n.status === 1 && <button type="button" className="btn success sm" onClick={() => act(() => api.delivered(n.id))}><Icon name="check" size={14} /> Xác nhận đã nhận</button>}
+            {n.status === 3 && <button type="button" className="btn sm" onClick={() => act(() => api.retry(n.id))}><Icon name="refresh" size={14} /> Gửi lại</button>}
+            {n.status === 1 && n.resultCode !== 'SIM' && <button type="button" className="btn success sm" onClick={() => act(() => api.delivered(n.id))}><Icon name="check" size={14} /> Xác nhận đã nhận</button>}
           </div>
         </div>
       }>
@@ -74,8 +74,9 @@ export function NotificationDetailDrawer({ n, onClose, onChanged }) {
 
 export function Notifications() {
   const [paged, setPaged] = useState({ items: [], totalCount: 0, page: 1, pageSize: 15, totalPages: 1 })
+  const [sp] = useSearchParams()
   const [status, setStatus] = useState('')
-  const [channel, setChannel] = useState('')
+  const [channel, setChannel] = useState(CHANNELS[sp.get('channel')] ? sp.get('channel') : '')
   const [provider, setProvider] = useState('')
   const [q, setQ] = useState('')
   const [page, setPage] = useState(1)
@@ -345,7 +346,7 @@ export function DlqWorkbench() {
     if (checkedIds.length === 0) return
     try {
       const r = await api.bulkRetryDlq(checkedIds)
-      setMsg({ ok: r.data.failed === 0, text: `Bulk Retry ${r.data.total} bản ghi DLQ: ${r.data.succeeded} thành công, ${r.data.failed} vẫn lỗi.` })
+      setMsg({ ok: r.data.failed === 0, text: `Gửi lại ${r.data.total} tin lỗi: ${r.data.succeeded} thành công, ${r.data.failed} vẫn lỗi.` })
       load()
     } catch (e) { setMsg({ ok: false, text: e.message }) }
   }
@@ -453,7 +454,7 @@ export function DlqWorkbench() {
           </div>
           <div className="row" style={{ gap: 8 }}>
             <button type="button" className="btn sm" disabled={checkedIds.length === 0} onClick={bulkRetry}>
-              <Icon name="refresh" size={14} /> Bulk Retry ({checkedIds.length})
+              <Icon name="refresh" size={14} /> Gửi lại đã chọn ({checkedIds.length})
             </button>
           </div>
         </div>
@@ -506,7 +507,7 @@ export function DlqWorkbench() {
                   <td>{n.dlqResolved ? <Badge text="Đã xử lý" css="success" /> : <Badge text={`DLQ (${n.retryCount}x)`} css="danger" />}</td>
                   <td className="right">
                     <div className="row" style={{ justifyContent: 'flex-end', gap: 5 }}>
-                      <button type="button" className="btn ghost xs" onClick={() => openEditor(n)}>Sửa & Retry</button>
+                      <button type="button" className="btn ghost xs" onClick={() => openEditor(n)}>Sửa và gửi lại</button>
                       {!n.dlqResolved && <button type="button" className="btn gray xs" onClick={() => resolveOne(n.id, 'Đóng từ danh sách DLQ')}>Đóng</button>}
                     </div>
                   </td>

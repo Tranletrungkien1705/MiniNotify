@@ -12,7 +12,8 @@ namespace MiniNotify.Services;
 
 public record SendResult(bool ok, string msg, int id, string status);
 public record BatchSendResult(int total, int sent, int failed, List<int> ids);
-public record NotifyDash(int Total, int Sent, int Delivered, int Failed, Dictionary<Channel, int> ByChannel, List<Notification> Recent);
+public record NotifyDash(int Total, int Sent, int Delivered, int Failed, Dictionary<Channel, int> ByChannel, List<Notification> Recent, List<NotifyDay> Days, int Simulated);
+public record NotifyDay(DateOnly Day, int Ok, int Failed);
 public record PagedResult<T>(List<T> Items, int TotalCount, int Page, int PageSize, int TotalPages);
 
 public record MessageAnalysis(
@@ -117,7 +118,7 @@ public interface INotifyService
     Task<List<Campaign>> CampaignsAsync(string? status, string? q);
     Task<(bool ok, string msg, int id)> SaveCampaignAsync(Campaign c);
     Task<(bool ok, string msg, Campaign? campaign)> ScheduleCampaignAsync(int id, DateTime? scheduledAt, bool respectQuietHours);
-    Task<(bool ok, string msg, Campaign? campaign)> ExecuteCampaignAsync(int id);
+    Task<(bool ok, string msg, Campaign? campaign)> ExecuteCampaignAsync(int id, bool scheduledOnly = false);
     Task<(bool ok, string msg)> SetCampaignStatusAsync(int id, string status);
     Task<(bool ok, string msg)> DeleteCampaignAsync(int id);
 
@@ -256,7 +257,8 @@ public class NotifyService(AppDbContext db, ITenantContext? tenant = null, IHttp
     public async Task<(bool ok, string msg, int id)> SaveTemplateAsync(Template t)
     {
         if (string.IsNullOrWhiteSpace(t.Name)) return (false, "Cần tên mẫu.", 0);
-        if (string.IsNullOrWhiteSpace(t.Code)) t.Code = "TPL" + (await db.Templates.AsNoTracking().CountAsync() + 1).ToString("D3");
+        if (!Enum.IsDefined(t.Channel)) return (false, "Kênh gửi không hợp lệ.", 0);
+        if (string.IsNullOrWhiteSpace(t.Code)) t.Code = NextCode("TPL", "D3", await db.Templates.AsNoTracking().Select(x => x.Code).ToListAsync());
         t.Code = t.Code.Trim();
         t.Name = t.Name.Trim();
         t.Category = string.IsNullOrWhiteSpace(t.Category) ? "Transactional" : t.Category.Trim();
@@ -297,6 +299,7 @@ public class NotifyService(AppDbContext db, ITenantContext? tenant = null, IHttp
         ex.Body = t.Body;
         ex.ExternalTemplateId = t.ExternalTemplateId;
         ex.SampleDataJson = t.SampleDataJson;
+        ex.MediaUrls = t.MediaUrls;
         ex.ApprovalStatus = t.ApprovalStatus;
         ex.Active = t.Active;
         ex.UpdatedAt = DateTime.UtcNow;
@@ -333,6 +336,9 @@ public class NotifyService(AppDbContext db, ITenantContext? tenant = null, IHttp
     {
         var ex = await db.Templates.FirstOrDefaultAsync(x => x.Id == id);
         if (ex == null) return (false, "Không tìm thấy mẫu.");
+        var usedBy = await db.Campaigns.AsNoTracking().Where(c => c.TemplateCode == ex.Code && (c.Status == "Draft" || c.Status == "Scheduled" || c.Status == "Paused")).Select(c => c.Code)
+            .Union(db.RoutingRules.AsNoTracking().Where(r => r.FallbackTemplateCode == ex.Code).Select(r => r.Code)).ToListAsync();
+        if (usedBy.Count > 0) return (false, $"Mẫu {ex.Code} đang được dùng ở {string.Join(", ", usedBy)}. Đổi mẫu ở đó trước khi xóa.");
         var versions = await db.TemplateVersions.Where(v => v.TemplateId == id).ToListAsync();
         if (versions.Count > 0) db.TemplateVersions.RemoveRange(versions);
         db.Templates.Remove(ex);
@@ -451,7 +457,7 @@ public class NotifyService(AppDbContext db, ITenantContext? tenant = null, IHttp
 
     public async Task<BatchSendResult> SendBatchAsync(string? templateCode, Channel channel, List<string> recipients, string subject, string body, Dictionary<string, string>? data)
     {
-        var list = (recipients ?? new()).Select(r => (r ?? "").Trim()).Where(r => !string.IsNullOrEmpty(r)).Distinct().Take(200).ToList();
+        var list = (recipients ?? new()).Select(r => (r ?? "").Trim()).Where(r => !string.IsNullOrEmpty(r)).Distinct().ToList();
         int sent = 0, failed = 0;
         var ids = new List<int>();
         foreach (var to in list)
@@ -588,18 +594,18 @@ public class NotifyService(AppDbContext db, ITenantContext? tenant = null, IHttp
                     fallbackUsed = true;
                     primaryNotif.IsDeadLetter = false;
                     primaryNotif.DlqReason = $"Đã chuyển kênh dự phòng sang {Ui.Chan(ch).text} (#{n.Id})";
-                    AppendLog(primaryNotif, "Auto-Fallback hoàn tất", "Rerouted", "200", $"Đã phát thành công qua {Ui.Chan(ch).text} (#{n.Id})");
+                    AppendLog(primaryNotif, "Auto-Fallback hoàn tất", "Rerouted", "200", n.ResultCode == SimCode ? $"Chuyển sang tin #{n.Id}.{Simulated(ch)}" : $"Đã phát thành công qua {Ui.Chan(ch).text} (#{n.Id})");
                 }
                 await db.SaveChangesAsync();
 
                 finalId = n.Id;
                 finalChannel = ch;
                 finalStatus = n.Status;
-                attempts.Add(new SmartAttemptLog(Ui.Chan(ch).text, n.Provider ?? "?", targetTo, n.Status.ToString(), n.ResultCode ?? "200", "Đã gửi thành công", n.UnitCostVnd));
+                attempts.Add(new SmartAttemptLog(Ui.Chan(ch).text, n.Provider ?? "?", targetTo, n.Status.ToString(), n.ResultCode ?? "200", n.ResultCode == SimCode ? Simulated(ch).Trim() : "Đã gửi thành công", n.UnitCostVnd));
 
                 return new SmartSendResult(
                     true,
-                    fallbackUsed
+                    n.ResultCode == SimCode ? $"Đã ghi nhận tin #{n.Id}.{Simulated(ch)}" : fallbackUsed
                         ? $"Kênh chính {Ui.Chan(chain[0]).text} thất bại → Auto-Fallback thành công qua {Ui.Chan(ch).text} (#{n.Id})."
                         : $"Đã gửi thành công qua kênh chính {Ui.Chan(ch).text} (#{n.Id}).",
                     primaryId,
@@ -698,7 +704,7 @@ public class NotifyService(AppDbContext db, ITenantContext? tenant = null, IHttp
         await DispatchAsync(n, "Gửi lần đầu");
         if (n.Status == NotiStatus.Sent) n.UnitCostVnd = analysis.EstimatedCostVnd;
         await db.SaveChangesAsync();
-        return new(n.Status != NotiStatus.Failed, n.Status == NotiStatus.Failed ? n.Error ?? "Gửi thất bại" : "Đã gửi.", n.Id, n.Status.ToString());
+        return new(n.Status != NotiStatus.Failed, n.Status == NotiStatus.Failed ? n.Error ?? "Gửi thất bại" : n.ResultCode == SimCode ? "Đã ghi nhận." + Simulated(n.Channel) : "Đã gửi.", n.Id, n.Status.ToString());
     }
 
     private static string ProviderFor(Channel c) => c switch
@@ -760,6 +766,7 @@ public class NotifyService(AppDbContext db, ITenantContext? tenant = null, IHttp
             _ => "Kênh không hỗ trợ"
         };
         if (string.IsNullOrEmpty(n.Body)) err ??= "Nội dung rỗng";
+        string okCode = SimCode, failCode = "400", okDetail = $"{n.Provider}: đã ghi nhận.{Simulated(n.Channel)}";
 
         if (err == null && n.Channel == Channel.Email)
         {
@@ -799,22 +806,29 @@ public class NotifyService(AppDbContext db, ITenantContext? tenant = null, IHttp
             }
         }
 
+        if (err == null && n.Channel == Channel.Webhook && httpClientFactory != null)
+        {
+            var (ok, code, detail) = await PostWebhookAsync(n.ToAddress, n.Subject, n.Body, null);
+            if (!ok) { err = detail; failCode = code; }
+            else { okCode = code; okDetail = $"WebhookHTTP {detail}"; }
+        }
+
         if (err == null)
         {
             var analysis = AnalyzeMessage(n.Channel, n.Body);
             n.SegmentsCount = analysis.Segments;
             n.UnitCostVnd = analysis.EstimatedCostVnd;
             n.Status = NotiStatus.Sent;
-            n.ResultCode = "200";
+            n.ResultCode = okCode;
             n.SentAt = DateTime.UtcNow;
             n.Error = null;
             n.IsDeadLetter = false;
-            AppendLog(n, action, "Sent", "200", $"{n.Provider} đã tiếp nhận");
+            AppendLog(n, action, "Sent", okCode, okDetail);
         }
         else
         {
             n.Status = NotiStatus.Failed;
-            n.ResultCode = "400";
+            n.ResultCode = failCode;
             n.Error = err;
             n.UnitCostVnd = 0m;
             if (n.RetryCount >= n.MaxRetries)
@@ -822,8 +836,46 @@ public class NotifyService(AppDbContext db, ITenantContext? tenant = null, IHttp
                 n.IsDeadLetter = true;
                 n.DlqReason = err;
             }
-            AppendLog(n, action, "Failed", "400", err);
+            AppendLog(n, action, "Failed", failCode, err);
         }
+    }
+
+    /// <summary>Mã kết quả của tin chỉ ghi vào hệ thống vì kênh chưa nối nhà cung cấp thật.</summary>
+    public const string SimCode = "SIM";
+    private static string Simulated(Channel c)
+    {
+        if (c == Channel.Webhook) return "";
+        if (c == Channel.Email && (ResolveBrevoConfig().ApiKey != null || !string.IsNullOrWhiteSpace(Environment.GetEnvironmentVariable("EDGE_EMAIL_RELAY_URL")))) return "";
+        return $" Kênh {Ui.Chan(c).text} chưa nối nhà cung cấp: tin chỉ lưu trong hệ thống, khách chưa nhận được.";
+    }
+
+    private async Task<(bool Ok, string Code, string Detail)> PostWebhookAsync(string url, string eventType, string payload, string? signatureHex)
+    {
+        try
+        {
+            var client = httpClientFactory!.CreateClient("webhook");
+            client.Timeout = TimeSpan.FromSeconds(10);
+            using var msg = new HttpRequestMessage(HttpMethod.Post, url) { Content = new StringContent(payload, Encoding.UTF8, "application/json") };
+            msg.Headers.TryAddWithoutValidation("X-VinaCore-Event", eventType.Replace("\r", "").Replace("\n", ""));
+            if (signatureHex != null) msg.Headers.Add("X-VinaCore-Signature", "sha256=" + signatureHex);
+            using var resp = await client.SendAsync(msg);
+            var text = await resp.Content.ReadAsStringAsync();
+            var code = (int)resp.StatusCode;
+            return (resp.IsSuccessStatusCode, code.ToString(), $"HTTP {code}: {(text.Length > 180 ? text[..180] : text)}");
+        }
+        catch (Exception ex) when (ex is HttpRequestException or TaskCanceledException)
+        {
+            return (false, ex is TaskCanceledException ? "504" : "502", $"Không gọi được máy nhận: {ex.Message}");
+        }
+    }
+
+    /// <summary>Kết nối webhook chỉ đi tới IP công khai, kể cả khi tên miền đổi địa chỉ sau lúc kiểm tra.</summary>
+    public static async ValueTask<Stream> ConnectPublicOnlyAsync(SocketsHttpConnectionContext c, CancellationToken ct)
+    {
+        var ip = (await Dns.GetHostAddressesAsync(c.DnsEndPoint.Host, ct)).FirstOrDefault(i => !IsPrivateOrReservedIp(i)) ?? throw new HttpRequestException("Địa chỉ nhận là mạng nội bộ.");
+        var socket = new Socket(SocketType.Stream, ProtocolType.Tcp) { NoDelay = true };
+        try { await socket.ConnectAsync(ip, c.DnsEndPoint.Port, ct); return new NetworkStream(socket, true); }
+        catch { socket.Dispose(); throw; }
     }
 
     private async Task<(bool Ok, string Code, string Detail)> SendEmailViaCloudflareEdgeAsync(
@@ -907,7 +959,7 @@ public class NotifyService(AppDbContext db, ITenantContext? tenant = null, IHttp
         n.RetryCount++;
         await DispatchAsync(n, $"Gửi lại lần #{n.RetryCount}");
         await db.SaveChangesAsync();
-        return n.Status != NotiStatus.Failed ? (true, "Đã gửi lại thành công.") : (false, "Gửi lại vẫn thất bại: " + n.Error);
+        return n.Status != NotiStatus.Failed ? (true, n.ResultCode == SimCode ? "Đã ghi nhận." + Simulated(n.Channel) : "Đã gửi lại thành công.") : (false, "Gửi lại vẫn thất bại: " + n.Error);
     }
 
     public async Task<(bool ok, string msg)> MarkDeliveredAsync(int id)
@@ -950,6 +1002,7 @@ public class NotifyService(AppDbContext db, ITenantContext? tenant = null, IHttp
     {
         var n = await db.Notifications.FirstOrDefaultAsync(x => x.Id == id);
         if (n == null) return (false, "Không tìm thấy thông báo trong DLQ.");
+        if (n.Status != NotiStatus.Failed) return (false, "Tin này đã gửi đi, không gửi lại để khách khỏi nhận trùng.");
 
         if (channel.HasValue && Enum.IsDefined(channel.Value)) n.Channel = channel.Value;
         if (toAddress != null) n.ToAddress = toAddress.Trim();
@@ -992,6 +1045,7 @@ public class NotifyService(AppDbContext db, ITenantContext? tenant = null, IHttp
     {
         var n = await db.Notifications.FirstOrDefaultAsync(x => x.Id == id);
         if (n == null) return (false, "Không tìm thấy thông báo.");
+        if (n.Status != NotiStatus.Failed) return (false, "Chỉ đóng được tin gửi lỗi.");
         n.IsDeadLetter = false;
         n.DlqResolved = true;
         n.DlqResolvedAt = DateTime.UtcNow;
@@ -1010,7 +1064,7 @@ public class NotifyService(AppDbContext db, ITenantContext? tenant = null, IHttp
     {
         if (string.IsNullOrWhiteSpace(r.Name)) return (false, "Cần tên luật định tuyến.", 0);
         r.Code = string.IsNullOrWhiteSpace(r.Code)
-            ? "RULE-" + (await db.RoutingRules.AsNoTracking().CountAsync() + 1).ToString("D3")
+            ? NextCode("RULE-", "D3", await db.RoutingRules.AsNoTracking().Select(x => x.Code).ToListAsync())
             : r.Code.Trim().ToUpperInvariant();
         r.Name = r.Name.Trim();
         r.EventType = string.IsNullOrWhiteSpace(r.EventType) ? "*" : r.EventType.Trim();
@@ -1124,7 +1178,13 @@ public class NotifyService(AppDbContext db, ITenantContext? tenant = null, IHttp
             all.Count(n => n.Status == NotiStatus.Delivered),
             all.Count(n => n.Status == NotiStatus.Failed),
             all.GroupBy(n => n.Channel).ToDictionary(g => g.Key, g => g.Count()),
-            all.OrderByDescending(n => n.Id).Take(8).ToList());
+            all.OrderByDescending(n => n.Id).Take(8).ToList(),
+            Enumerable.Range(0, 7).Select(i => DateOnly.FromDateTime(VnNow()).AddDays(i - 6)).Select(day => // ngày theo giờ Việt Nam
+            {
+                var rows = all.Where(n => DateOnly.FromDateTime(n.CreatedAt.AddHours(7)) == day).ToList();
+                return new NotifyDay(day, rows.Count(n => n.Status is NotiStatus.Sent or NotiStatus.Delivered), rows.Count(n => n.Status == NotiStatus.Failed));
+            }).ToList(),
+            all.Count(n => n.ResultCode == SimCode));
     }
 
     public async Task<NotifyBiReport> NotifyBiAsync()
@@ -1271,7 +1331,7 @@ public class NotifyService(AppDbContext db, ITenantContext? tenant = null, IHttp
     public async Task<(bool ok, string msg, int id)> SaveAudienceSegmentAsync(AudienceSegment s)
     {
         if (string.IsNullOrWhiteSpace(s.Name)) return (false, "Cần tên phân khúc đối tượng.", 0);
-        s.Code = string.IsNullOrWhiteSpace(s.Code) ? "SEG-" + (await db.AudienceSegments.AsNoTracking().CountAsync() + 1).ToString("D3") : s.Code.Trim().ToUpperInvariant();
+        s.Code = string.IsNullOrWhiteSpace(s.Code) ? NextCode("SEG-", "D3", await db.AudienceSegments.AsNoTracking().Select(x => x.Code).ToListAsync()) : s.Code.Trim().ToUpperInvariant();
         s.Name = s.Name.Trim();
         s.FilterRuleJson = string.IsNullOrWhiteSpace(s.FilterRuleJson) ? "{}" : s.FilterRuleJson.Trim();
         if (s.Id == 0)
@@ -1315,8 +1375,14 @@ public class NotifyService(AppDbContext db, ITenantContext? tenant = null, IHttp
     public async Task<(bool ok, string msg, int id)> SaveAudienceContactAsync(AudienceContact c)
     {
         if (string.IsNullOrWhiteSpace(c.FullName)) return (false, "Cần họ tên người nhận.", 0);
+        c.Phone = string.IsNullOrWhiteSpace(c.Phone) ? null : c.Phone.Trim();
+        c.Email = string.IsNullOrWhiteSpace(c.Email) ? null : c.Email.Trim();
+        if (c.Phone == null && c.Email == null && string.IsNullOrWhiteSpace(c.DeviceToken)) return (false, "Cần số điện thoại hoặc email để gửi tin.", 0);
+        if (c.Phone != null && !IsPhone(c.Phone)) return (false, "Số điện thoại không hợp lệ.", 0);
+        if (c.Email != null && !EmailRx.IsMatch(c.Email)) return (false, "Email không hợp lệ.", 0);
         var seg = await db.AudienceSegments.FirstOrDefaultAsync(s => s.Id == c.SegmentId);
         if (seg == null) return (false, "Không tìm thấy phân khúc Audience.", 0);
+        if (await db.AudienceContacts.AnyAsync(x => x.SegmentId == c.SegmentId && ((c.Phone != null && x.Phone == c.Phone) || (c.Email != null && x.Email == c.Email)))) return (false, "Số điện thoại hoặc email này đã có trong nhóm.", 0);
         db.AudienceContacts.Add(c);
         await db.SaveChangesAsync();
         seg.EstimatedContacts = await db.AudienceContacts.AsNoTracking().CountAsync(x => x.SegmentId == seg.Id);
@@ -1352,7 +1418,8 @@ public class NotifyService(AppDbContext db, ITenantContext? tenant = null, IHttp
     public async Task<(bool ok, string msg, int id)> SaveCampaignAsync(Campaign c)
     {
         if (string.IsNullOrWhiteSpace(c.Name)) return (false, "Cần tên chiến dịch.", 0);
-        c.Code = string.IsNullOrWhiteSpace(c.Code) ? "CMP-" + (await db.Campaigns.AsNoTracking().CountAsync() + 1).ToString("D4") : c.Code.Trim().ToUpperInvariant();
+        if (!Enum.IsDefined(c.Channel)) return (false, "Kênh gửi không hợp lệ.", 0);
+        c.Code = string.IsNullOrWhiteSpace(c.Code) ? NextCode("CMP-", "D4", await db.Campaigns.AsNoTracking().Select(x => x.Code).ToListAsync()) : c.Code.Trim().ToUpperInvariant();
         c.Name = c.Name.Trim();
         c.TemplateCode = (c.TemplateCode ?? "").Trim();
 
@@ -1375,6 +1442,7 @@ public class NotifyService(AppDbContext db, ITenantContext? tenant = null, IHttp
 
         var ex = await db.Campaigns.FirstOrDefaultAsync(x => x.Id == c.Id);
         if (ex == null) return (false, "Không tìm thấy chiến dịch.", 0);
+        if (!CanRun(ex.Status)) return (false, $"Chiến dịch {StatusVi(ex.Status)}, không sửa được nữa.", 0);
         ex.Name = c.Name; ex.SegmentId = c.SegmentId; ex.TemplateCode = c.TemplateCode; ex.Channel = c.Channel;
         ex.RespectQuietHours = c.RespectQuietHours; ex.ScheduledAt = c.ScheduledAt;
         ex.TotalTargetCount = targetCount; ex.EstimatedCostVnd = estCost;
@@ -1386,11 +1454,14 @@ public class NotifyService(AppDbContext db, ITenantContext? tenant = null, IHttp
     {
         var ex = await db.Campaigns.FirstOrDefaultAsync(x => x.Id == id);
         if (ex == null) return (false, "Không tìm thấy chiến dịch.", null);
-        var when = scheduledAt ?? DateTime.Now.AddMinutes(5);
+        if (!CanRun(ex.Status)) return (false, $"Chiến dịch {StatusVi(ex.Status)}, không hẹn giờ được nữa.", ex);
+        if (!ex.SegmentId.HasValue) return (false, "Chọn nhóm khách nhận trước khi hẹn giờ.", ex);
+        // ScheduledAt luôn là giờ Việt Nam
+        var when = scheduledAt is null ? VnNow().AddMinutes(5) : scheduledAt.Value.Kind == DateTimeKind.Unspecified ? scheduledAt.Value : DateTime.SpecifyKind(scheduledAt.Value.ToUniversalTime().AddHours(7), DateTimeKind.Unspecified);
         ex.RespectQuietHours = respectQuietHours;
 
         string quietNote = "";
-        if (respectQuietHours && (when.Hour >= 22 || when.Hour < 7))
+        if (respectQuietHours && InQuietHours(when))
         {
             when = when.Hour >= 22 ? when.Date.AddDays(1).AddHours(7).AddMinutes(5) : when.Date.AddHours(7).AddMinutes(5);
             quietNote = " (Đã tự động dời qua khung giờ im lặng NĐ 91/2020: 22:00-07:00 → 07:05)";
@@ -1402,18 +1473,32 @@ public class NotifyService(AppDbContext db, ITenantContext? tenant = null, IHttp
         return (true, $"Đã lên lịch chiến dịch {ex.Code} vào {when:dd/MM/yyyy HH:mm}{quietNote}.", ex);
     }
 
-    public async Task<(bool ok, string msg, Campaign? campaign)> ExecuteCampaignAsync(int id)
+    public async Task<(bool ok, string msg, Campaign? campaign)> ExecuteCampaignAsync(int id, bool scheduledOnly = false)
     {
         var ex = await db.Campaigns.FirstOrDefaultAsync(x => x.Id == id);
         if (ex == null) return (false, "Không tìm thấy chiến dịch.", null);
-        if (ex.Status is "Cancelled") return (false, "Chiến dịch đã bị hủy.", ex);
+        if (!CanRun(ex.Status)) return (false, $"Chiến dịch {StatusVi(ex.Status)}, không chạy lại để khách khỏi nhận trùng.", ex);
+        if (!ex.SegmentId.HasValue) return (false, "Chọn nhóm khách nhận trước khi chạy.", ex);
 
         var tpl = !string.IsNullOrWhiteSpace(ex.TemplateCode)
             ? await db.Templates.FirstOrDefaultAsync(t => t.Code == ex.TemplateCode)
             : null;
-        var contacts = ex.SegmentId.HasValue
-            ? await db.AudienceContacts.AsNoTracking().Where(c => c.SegmentId == ex.SegmentId.Value).ToListAsync()
-            : await db.AudienceContacts.AsNoTracking().Take(10).ToListAsync();
+        if (!string.IsNullOrWhiteSpace(ex.TemplateCode) && tpl is not { Active: true }) return (false, $"Mẫu {ex.TemplateCode} đã tắt hoặc đã xóa.", ex);
+        if (tpl != null && ex.Channel == Channel.Email && httpClientFactory != null && GetEmailProviderStatus().BrevoConfigured)
+        {
+            var unknown = Ph.Matches($"{tpl.Subject} {tpl.Body}").Select(m => m.Groups[1].Value).Distinct().Where(v => !ContactVars.Contains(v)).ToList();
+            if (unknown.Count > 0) return (false, $"Mẫu {tpl.Code} cần số liệu mà danh bạ không có: {string.Join(", ", unknown)}. Chọn mẫu chỉ dùng tên khách.", ex);
+        }
+
+        // Giành quyền chạy bằng một câu lệnh: hai người bấm cùng lúc thì chỉ một người chạy.
+        var now = DateTime.UtcNow;
+        var claimed = await db.Campaigns.Where(x => x.Id == id && (x.Status == "Scheduled" || (!scheduledOnly && (x.Status == "Draft" || x.Status == "Paused"))))
+            .ExecuteUpdateAsync(s => s.SetProperty(x => x.Status, "Running").SetProperty(x => x.StartedAt, x => x.StartedAt ?? now));
+        if (claimed == 0) return (false, "Chiến dịch đang được người khác chạy.", ex);
+        await db.Entry(ex).ReloadAsync();
+
+        var contacts = await db.AudienceContacts.AsNoTracking().Where(c => c.SegmentId == ex.SegmentId.Value).ToListAsync();
+        var already = (await db.Notifications.AsNoTracking().Where(n => n.CampaignId == ex.Id).Select(n => n.ToAddress).ToListAsync()).ToHashSet(StringComparer.OrdinalIgnoreCase);
 
         var eligible = contacts.Where(c => !c.IsSuppressed && ex.Channel switch
         {
@@ -1424,14 +1509,15 @@ public class NotifyService(AppDbContext db, ITenantContext? tenant = null, IHttp
             _ => true
         }).ToList();
 
-        ex.Status = "Running";
-        ex.StartedAt ??= DateTime.UtcNow;
         int sent = 0, failed = 0;
         decimal actualCost = 0m;
+        bool stopped = false;
 
         foreach (var c in eligible)
         {
-            var to = ex.Channel == Channel.Email ? (c.Email ?? "") : ex.Channel is Channel.Zalo or Channel.Sms ? (c.Phone ?? "") : (c.DeviceToken ?? c.Email ?? c.Phone ?? "");
+            var to = (ex.Channel == Channel.Email ? c.Email : ex.Channel is Channel.Zalo or Channel.Sms ? c.Phone : c.DeviceToken ?? c.Email ?? c.Phone)?.Trim() ?? "";
+            if (!already.Add(to)) continue; // một địa chỉ chỉ nhận một lần, kể cả khi chạy tiếp sau tạm dừng
+            if (await db.Campaigns.AsNoTracking().Where(x => x.Id == id).Select(x => x.Status).FirstOrDefaultAsync() != "Running") { stopped = true; break; }
             var data = new Dictionary<string, string> { ["name"] = c.FullName, ["orderCode"] = $"{ex.Code}-{c.Id}", ["invoiceNo"] = $"1C26-{c.Id:D4}", ["total"] = "1.500.000", ["codAmount"] = "1.500.000", ["period"] = "2026-12", ["kocName"] = c.FullName, ["ordersCount"] = "12", ["commission"] = "2.400.000", ["payDate"] = "10/12/2026", ["companyName"] = c.FullName, ["taxCode"] = "0108998877", ["serial"] = "1C26TAA", ["cqtCode"] = "M1-26-001", ["code"] = $"{ex.Code}-{c.Id}" };
             var subj = tpl != null ? Render(tpl.Subject, data) : $"Thông báo chiến dịch {ex.Name}";
             var body = tpl != null ? Render(tpl.Body, data) : $"Xin chào {c.FullName}, thông điệp từ chiến dịch {ex.Name}.";
@@ -1462,29 +1548,40 @@ public class NotifyService(AppDbContext db, ITenantContext? tenant = null, IHttp
 
         ex.TotalTargetCount = contacts.Count;
         ex.SentCount += sent;
-        ex.DeliveredCount += sent;
         ex.FailedCount += failed;
         ex.ActualCostVnd += actualCost;
-        ex.Status = "Completed";
-        ex.CompletedAt = DateTime.UtcNow;
+        if (!stopped) { ex.Status = "Completed"; ex.CompletedAt = DateTime.UtcNow; }
         await db.SaveChangesAsync();
+        if (stopped) { await db.Entry(ex).ReloadAsync(); return (true, $"Chiến dịch {ex.Code} đã dừng giữa chừng, đã phát {sent} tin.", ex); }
 
-        return (true, $"Đã chạy chiến dịch {ex.Code}: phát {sent}/{contacts.Count} tin hợp lệ (bỏ qua {contacts.Count - eligible.Count} DNC/chưa opt-in), tổng cước {actualCost:N0}đ.", ex);
+        return (true, $"Đã chạy chiến dịch {ex.Code}: phát {sent}/{contacts.Count} tin hợp lệ (bỏ qua {contacts.Count - eligible.Count} DNC/chưa opt-in), tổng cước {actualCost:N0}đ.{Simulated(ex.Channel)}", ex);
     }
+
+    private static readonly HashSet<string> ContactVars = new(StringComparer.OrdinalIgnoreCase) { "name", "customer_name", "kocName", "companyName" };
+    private static bool CanRun(string status) => status is "Draft" or "Scheduled" or "Paused";
+    private static string StatusVi(string status) => status switch { "Completed" => "đã hoàn tất", "Running" => "đang chạy", "Cancelled" => "đã hủy", _ => status };
+    public static DateTime VnNow() => DateTime.SpecifyKind(DateTime.UtcNow.AddHours(7), DateTimeKind.Unspecified);
+    public static bool InQuietHours(DateTime vn) => vn.Hour >= 22 || vn.Hour < 7;
+
+    /// <summary>Số kế tiếp sau mã lớn nhất: xóa bớt rồi thêm mới không bị trùng mã.</summary>
+    public static string NextCode(string prefix, string digits, IEnumerable<string> codes) =>
+        prefix + (codes.Select(c => c.StartsWith(prefix, StringComparison.OrdinalIgnoreCase) && int.TryParse(c[prefix.Length..], out var n) ? n : 0).DefaultIfEmpty().Max() + 1).ToString(digits);
 
     public async Task<(bool ok, string msg)> SetCampaignStatusAsync(int id, string status)
     {
         var ex = await db.Campaigns.FirstOrDefaultAsync(x => x.Id == id);
         if (ex == null) return (false, "Không tìm thấy chiến dịch.");
+        if (ex.Status is "Completed" or "Cancelled") return (false, $"Chiến dịch {StatusVi(ex.Status)}, không đổi trạng thái được nữa.");
         ex.Status = status;
         await db.SaveChangesAsync();
-        return (true, $"Đã chuyển chiến dịch {ex.Code} sang {status}.");
+        return (true, status == "Paused" ? $"Đã tạm dừng chiến dịch {ex.Code}." : $"Đã hủy chiến dịch {ex.Code}.");
     }
 
     public async Task<(bool ok, string msg)> DeleteCampaignAsync(int id)
     {
         var ex = await db.Campaigns.FirstOrDefaultAsync(x => x.Id == id);
         if (ex == null) return (false, "Không tìm thấy chiến dịch.");
+        if (ex.Status == "Running" || ex.SentCount > 0) return (false, "Chiến dịch đã gửi tin, giữ lại để đối soát cước.");
         db.Campaigns.Remove(ex);
         await db.SaveChangesAsync();
         return (true, $"Đã xóa chiến dịch {ex.Code}.");
@@ -1506,7 +1603,7 @@ public class NotifyService(AppDbContext db, ITenantContext? tenant = null, IHttp
     {
         if (string.IsNullOrWhiteSpace(t.Name) || string.IsNullOrWhiteSpace(t.VariantATemplateCode) || string.IsNullOrWhiteSpace(t.VariantBTemplateCode))
             return (false, "Cần tên A/B Test và mã Mẫu A, Mẫu B.", 0);
-        t.Code = string.IsNullOrWhiteSpace(t.Code) ? "AB-" + (await db.AbTemplateTests.AsNoTracking().CountAsync() + 1).ToString("D3") : t.Code.Trim().ToUpperInvariant();
+        t.Code = string.IsNullOrWhiteSpace(t.Code) ? NextCode("AB-", "D3", await db.AbTemplateTests.AsNoTracking().Select(x => x.Code).ToListAsync()) : t.Code.Trim().ToUpperInvariant();
         t.SplitPctA = Math.Clamp(t.SplitPctA, 10, 90);
         if (t.Id == 0)
         {
@@ -1548,13 +1645,14 @@ public class NotifyService(AppDbContext db, ITenantContext? tenant = null, IHttp
         ex.WinnerVariant = ctrB >= ctrA ? "B" : "A";
         ex.Status = "Running";
         await db.SaveChangesAsync();
-        return (true, $"Đã chạy {count} mẫu phân luồng {ex.SplitPctA}/{100 - ex.SplitPctA}. Nhóm thắng hiện tại: Mẫu {ex.WinnerVariant}.", ex);
+        return (true, $"Đã mô phỏng {count} lượt (số giả lập, không gửi tin thật), phân luồng {ex.SplitPctA}/{100 - ex.SplitPctA}. Nhóm thắng hiện tại: Mẫu {ex.WinnerVariant}.", ex);
     }
 
     public async Task<(bool ok, string msg, AbTemplateTest? test)> PromoteAbWinnerAsync(int id)
     {
         var ex = await db.AbTemplateTests.FirstOrDefaultAsync(x => x.Id == id);
         if (ex == null) return (false, "Không tìm thấy A/B Test.", null);
+        if (ex.SentA + ex.SentB == 0) return (false, "Chưa có số liệu để chọn mẫu thắng.", ex);
         if (string.IsNullOrWhiteSpace(ex.WinnerVariant))
         {
             var ctrA = ex.SentA > 0 ? (double)ex.ClickedA / ex.SentA : 0;
@@ -1579,8 +1677,14 @@ public class NotifyService(AppDbContext db, ITenantContext? tenant = null, IHttp
     }
 
     // ── Provider SLA & Circuit Breaker ──────────────────────────────────────
-    public Task<List<ProviderHealth>> ProviderHealthsAsync() =>
-        db.ProviderHealths.AsNoTracking().OrderBy(p => p.Channel).ThenBy(p => p.ProviderCode).ToListAsync();
+    public async Task<List<ProviderHealth>> ProviderHealthsAsync()
+    {
+        var rows = await db.ProviderHealths.AsNoTracking().OrderBy(p => p.Channel).ThenBy(p => p.ProviderCode).ToListAsync();
+        var stats = await db.Notifications.AsNoTracking().GroupBy(n => n.Channel).Select(g => new { g.Key, Total = g.Count(), Failed = g.Count(n => n.Status == NotiStatus.Failed) }).ToListAsync();
+        foreach (var p in rows) // tỷ lệ đạt tính từ nhật ký gửi thật, không dùng số lưu sẵn
+            if (stats.FirstOrDefault(s => s.Key == p.Channel) is { Total: > 0 } s) p.SuccessRatePct = Math.Round((s.Total - s.Failed) * 100.0 / s.Total, 1);
+        return rows;
+    }
 
     public async Task<(bool ok, string msg, ProviderHealth? health)> TripProviderCircuitAsync(string providerCode, string? reason)
     {
@@ -1592,7 +1696,6 @@ public class NotifyService(AppDbContext db, ITenantContext? tenant = null, IHttp
         p.TrippedAt = DateTime.UtcNow;
         p.LastErrorCode = "503";
         p.LastErrorReason = string.IsNullOrWhiteSpace(reason) ? "Ngắt mạch chủ động / Vượt ngưỡng lỗi SLA" : reason.Trim();
-        p.SuccessRatePct = Math.Max(45.0, Math.Round(p.SuccessRatePct - 8.5, 1));
         p.UpdatedAt = DateTime.UtcNow;
         await db.SaveChangesAsync();
         return (true, $"Đã MỞ Circuit Breaker cho {p.ProviderCode} — Smart Routing sẽ tự động chuyển hướng sang kênh dự phòng.", p);
@@ -1606,7 +1709,6 @@ public class NotifyService(AppDbContext db, ITenantContext? tenant = null, IHttp
         p.FailureCount = 0;
         p.LastErrorCode = null;
         p.LastErrorReason = null;
-        p.SuccessRatePct = Math.Min(99.5, Math.Max(97.5, p.SuccessRatePct + 5.0));
         p.UpdatedAt = DateTime.UtcNow;
         await db.SaveChangesAsync();
         return (true, $"Đã ĐÓNG lại (Closed) Circuit Breaker cho {p.ProviderCode}.", p);
@@ -1616,9 +1718,21 @@ public class NotifyService(AppDbContext db, ITenantContext? tenant = null, IHttp
     {
         var p = await db.ProviderHealths.FirstOrDefaultAsync(x => x.ProviderCode == providerCode);
         if (p == null) return (false, $"Không tìm thấy nhà cung cấp {providerCode}.", null);
-        p.AvgLatencyMs = p.Channel switch { Channel.Push => 92, Channel.Zalo => 205, Channel.Sms => 410, Channel.Email => 295, _ => 380 };
+        var key = p.Channel == Channel.Email ? ResolveBrevoConfig().ApiKey : null;
+        if (key == null || httpClientFactory == null) return (false, $"{p.ProviderCode} chưa có kết nối thật để đo.", p);
+        var sw = System.Diagnostics.Stopwatch.StartNew();
+        try
+        {
+            var client = httpClientFactory.CreateClient();
+            client.Timeout = TimeSpan.FromSeconds(10);
+            using var req = new HttpRequestMessage(HttpMethod.Get, "https://api.brevo.com/v3/account");
+            req.Headers.Add("api-key", key);
+            using var resp = await client.SendAsync(req);
+            if (!resp.IsSuccessStatusCode) return (false, $"{p.ProviderCode} trả lỗi HTTP {(int)resp.StatusCode}.", p);
+        }
+        catch (Exception ex) when (ex is HttpRequestException or TaskCanceledException) { return (false, $"Không gọi được {p.ProviderCode}: {ex.Message}", p); }
+        p.AvgLatencyMs = (int)sw.ElapsedMilliseconds;
         p.CircuitState = "Closed";
-        p.SuccessRatePct = 99.2;
         p.UpdatedAt = DateTime.UtcNow;
         await db.SaveChangesAsync();
         return (true, $"Probe {p.ProviderCode} OK ({p.AvgLatencyMs}ms <= SLA {p.SlaTargetMs}ms).", p);
@@ -1677,7 +1791,9 @@ public class NotifyService(AppDbContext db, ITenantContext? tenant = null, IHttp
             return (false, reason ?? "URL webhook không hợp lệ.", null);
         var rawSecret = string.IsNullOrWhiteSpace(secret) ? "whsec_mininotify_demo_2026" : secret;
         var sigHex = Convert.ToHexString(ComputeHmacSha256(payload ?? "{}", rawSecret)).ToLowerInvariant();
-        var isSimulatedDown = targetUrl.Contains(".invalid", StringComparison.OrdinalIgnoreCase);
+        var (sentOk, code, detail) = httpClientFactory != null
+            ? await PostWebhookAsync(targetUrl.Trim(), eventType, payload ?? "{}", sigHex)
+            : targetUrl.Contains(".invalid", StringComparison.OrdinalIgnoreCase) ? (false, "504", "504 Gateway Timeout") : (true, "200", "{\"received\":true}");
 
         var log = new WebhookEventLog
         {
@@ -1686,27 +1802,29 @@ public class NotifyService(AppDbContext db, ITenantContext? tenant = null, IHttp
             PayloadJson = payload ?? "{}",
             SignatureHex = sigHex,
             Verified = true,
-            HttpStatus = isSimulatedDown ? 504 : 200,
+            HttpStatus = int.Parse(code),
             AttemptCount = 1,
-            ResponseBody = isSimulatedDown ? "504 Gateway Timeout" : "{\"received\":true}"
+            ResponseBody = detail
         };
         db.WebhookEventLogs.Add(log);
         await db.SaveChangesAsync();
-        return (!isSimulatedDown, isSimulatedDown ? $"Gửi webhook thất bại (504) tới {targetUrl}" : $"Đã phát webhook ký HMAC-SHA256 tới {targetUrl}.", log);
+        return (sentOk, sentOk ? $"Đã phát webhook ký HMAC-SHA256 tới {targetUrl}." : $"Gửi webhook thất bại ({code}) tới {targetUrl}. {detail}", log);
     }
 
     public async Task<(bool ok, string msg, WebhookEventLog? log)> ReplayWebhookAsync(int id)
     {
         var log = await db.WebhookEventLogs.FirstOrDefaultAsync(x => x.Id == id);
         if (log == null) return (false, "Không tìm thấy sự kiện webhook.", null);
+        if (!IsSafeWebhookUrl(log.TargetUrl, out var reason)) return (false, reason ?? "URL webhook không hợp lệ.", log);
         log.AttemptCount++;
         log.ReplayedAt = DateTime.UtcNow;
-        if (log.TargetUrl.Contains(".invalid", StringComparison.OrdinalIgnoreCase))
-            log.TargetUrl = "https://oms.minishop.vn/hooks/replay-ok";
-        log.HttpStatus = 200;
-        log.Verified = true;
-        log.ResponseBody = $"{{\"replayed\":true,\"attempt\":{log.AttemptCount}}}";
+        var (sentOk, code, detail) = httpClientFactory != null
+            ? await PostWebhookAsync(log.TargetUrl, log.EventType, log.PayloadJson, log.SignatureHex)
+            : (true, "200", $"{{\"replayed\":true,\"attempt\":{log.AttemptCount}}}");
+        log.HttpStatus = int.Parse(code);
+        log.ResponseBody = detail;
         await db.SaveChangesAsync();
+        if (!sentOk) return (false, $"Gửi lại webhook #{id} thất bại ({code}). {detail}", log);
         return (true, $"Đã Replay Webhook #{id} thành công (HTTP 200, lần #{log.AttemptCount}).", log);
     }
 

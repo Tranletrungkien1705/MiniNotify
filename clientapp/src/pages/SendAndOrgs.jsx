@@ -11,12 +11,12 @@ export function Send() {
     eventType: 'COD_CONFIRM',
     templateCode: 'ZNS_COD_CONFIRM',
     preferredChannel: 2,
-    phone: '0903112233',
-    email: 'kh@dongdo.vn',
+    phone: '',
+    email: '',
     subject: 'Xác nhận đơn COD DH-2604-2099',
     body: 'Chào Anh Nam, đơn hàng DH-2604-2099 trị giá 1.450.000đ (COD) đang chờ xuất kho.',
     dataText: '{"name":"Anh Nam","orderCode":"DH-2604-2099","codAmount":"1.450.000"}',
-    simulatePrimaryFail: true,
+    simulatePrimaryFail: false,
     simulatedErrorCode: '-124'
   })
   const [smartRes, setSmartRes] = useState(null)
@@ -47,12 +47,12 @@ export function Send() {
   }
 
   const sendDirect = async () => {
-    try { const r = await api.send({ ...d, channel: Number(d.channel) }); setMsg({ ok: true, text: `Đã gửi thông báo #${r.data.id} (${r.data.status})` }) }
+    try { const r = await api.send({ ...d, channel: Number(d.channel) }); setMsg({ ok: true, text: `Tin #${r.data.id}: ${r.data.msg}` }) }
     catch (e) { setMsg({ ok: false, text: e.message }) }
   }
 
   const sendTpl = async () => {
-    try { const data = JSON.parse(t.dataText || '{}'); const r = await api.sendTemplate({ code: t.code, to: t.to, data }); setMsg({ ok: true, text: `Đã gửi theo mẫu #${r.data.id} (${r.data.status})` }) }
+    try { const data = JSON.parse(t.dataText || '{}'); const r = await api.sendTemplate({ code: t.code, to: t.to, data }); setMsg({ ok: true, text: `Tin #${r.data.id}: ${r.data.msg}` }) }
     catch (e) { setMsg({ ok: false, text: e.message }) }
   }
 
@@ -211,10 +211,10 @@ export function Send() {
               <div className="timeline">
                 {(smartRes.attempts || []).map((a, i) => (
                   <div key={i} className="tl-item">
-                    <div className="tl-dot" style={{ background: a.status === 'Failed' ? 'var(--err)' : 'var(--ok)' }} />
+                    <div className="tl-dot" style={{ background: a.status === 'Failed' ? 'var(--err)' : a.code === 'SIM' ? 'var(--warn)' : 'var(--ok)' }} />
                     <div className="row" style={{ justifyContent: 'space-between' }}>
                       <strong>Bước #{i + 1}: {a.channel} ({a.provider}) → <span className="mono">{a.toAddress}</span></strong>
-                      <Badge text={`${a.status} (${a.code})`} css={a.status === 'Failed' ? 'danger' : 'success'} />
+                      <Badge text={a.code === 'SIM' ? 'Chỉ lưu, chưa gửi' : `${a.status} (${a.code})`} css={a.status === 'Failed' ? 'danger' : a.code === 'SIM' ? 'warning' : 'success'} />
                     </div>
                     <div className="muted">{a.detail} · Cước: {fmtVnd(a.costVnd)}</div>
                   </div>

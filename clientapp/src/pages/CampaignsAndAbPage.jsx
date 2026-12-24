@@ -1,6 +1,6 @@
 import React, { useEffect, useState } from 'react'
 import { useNavigate, useSearchParams } from 'react-router-dom'
-import { api, CHANNELS, fmtDateTime, fmtVnd } from '../api'
+import { api, CAMPAIGN_STATUS, canRunCampaign, CHANNELS, fmtDateTime, fmtVnd, localInput } from '../api'
 import { Badge, Field, Flash, Icon, Modal, Pager } from '../components/Ui'
 import { useVinaPageExport } from '../vinacore-ui/index.js'
 
@@ -121,7 +121,7 @@ export function CampaignsPage() {
               <label>Trạng thái</label>
               <select value={status} onChange={e => { setStatus(e.target.value); setPage(1) }}>
                 <option value="">— Tất cả —</option>
-                {['Draft', 'Scheduled', 'Running', 'Paused', 'Completed', 'Cancelled'].map(st => <option key={st} value={st}>{st}</option>)}
+                {['Draft', 'Scheduled', 'Running', 'Paused', 'Completed', 'Cancelled'].map(st => <option key={st} value={st}>{CAMPAIGN_STATUS[st]}</option>)}
               </select>
             </div>
             <button type="button" className="btn ghost sm" onClick={() => load(1, pageSize)}><Icon name="search" size={14} /> Lọc</button>
@@ -144,9 +144,9 @@ export function CampaignsPage() {
                       <span className="badge primary">{c.channelText}</span>
                       <div className="mono muted" style={{ fontSize: 11, marginTop: 2 }}>{c.templateCode || 'Custom'}</div>
                     </td>
-                    <td><Badge text={c.status} css={statusCss(c.status)} /></td>
+                    <td><Badge text={CAMPAIGN_STATUS[c.status] || c.status} css={statusCss(c.status)} /></td>
                     <td className="muted tnum">
-                      <div>{c.scheduledAt ? fmtDateTime(c.scheduledAt) : 'Chạy ngay'}</div>
+                      <div>{c.scheduledAt ? fmtDateTime(c.scheduledAt) : c.completedAt ? `Chạy lúc ${fmtDateTime(c.completedAt)}` : 'Chưa hẹn giờ'}</div>
                       <div style={{ fontSize: 11 }}>{c.respectQuietHours ? 'Tránh 22h-07h (NĐ91)' : 'Bỏ qua giờ im lặng'}</div>
                     </td>
                     <td className="right tnum">{c.sentCount} / {c.totalTargetCount}</td>
@@ -154,9 +154,9 @@ export function CampaignsPage() {
                     <td className="right" onClick={e => e.stopPropagation()}>
                       <div className="row" style={{ justifyContent: 'flex-end', gap: 5 }}>
                         <button type="button" className="btn ghost xs" onClick={() => nav(`/campaigns/${c.id}`)}>Chi tiết</button>
-                        <button type="button" className="btn ghost xs" onClick={() => { setSchedCamp(c); setSchedTime(new Date(Date.now() + 3600000).toISOString().slice(0, 16)); setSchedQuiet(c.respectQuietHours) }}>Hẹn giờ</button>
-                        <button type="button" className="btn success xs" onClick={() => runAction(() => api.executeCampaign(c.id))}>Chạy ngay</button>
-                        <button type="button" className="btn gray xs" title="Xóa" onClick={() => { if (confirm(`Xóa chiến dịch ${c.code}?`)) runAction(() => api.deleteCampaign(c.id)) }}><Icon name="trash" size={12} /></button>
+                        {canRunCampaign(c) && <button type="button" className="btn ghost xs" onClick={() => { setSchedCamp(c); setSchedTime(localInput(new Date(Date.now() + 3600000))); setSchedQuiet(c.respectQuietHours) }}>Hẹn giờ</button>}
+                        {canRunCampaign(c) && <button type="button" className="btn success xs" onClick={() => { if (confirm(`Gửi tin ngay cho ${c.totalTargetCount} người của chiến dịch ${c.code}?`)) runAction(() => api.executeCampaign(c.id)) }}>Chạy ngay</button>}
+                        <button type="button" className="btn gray xs" title={c.sentCount > 0 ? 'Chiến dịch đã gửi tin, giữ lại để đối soát' : 'Xóa'} disabled={c.sentCount > 0} onClick={() => { if (confirm(`Xóa chiến dịch ${c.code}?`)) runAction(() => api.deleteCampaign(c.id)) }}><Icon name="trash" size={12} /></button>
                       </div>
                     </td>
                   </tr>
@@ -209,6 +209,7 @@ export function CampaignsPage() {
       {editCamp && (
         <Modal title={editCamp.id ? `Sửa chiến dịch ${editCamp.code}` : 'Tạo Chiến dịch Đa kênh Mới'} onClose={() => setEditCamp(null)}
           footer={<><button type="button" className="btn gray sm" onClick={() => setEditCamp(null)}>Hủy</button><button type="button" className="btn sm" onClick={() => {
+            if (!editCamp.segmentId) { setMsg({ ok: false, text: 'Chọn nhóm khách nhận trước khi lưu.' }); return }
             const p = { ...editCamp, channel: Number(editCamp.channel), segmentId: editCamp.segmentId ? Number(editCamp.segmentId) : null }
             runAction(() => api.saveCampaign(p)).then(ok => { if (ok) setEditCamp(null) })
           }}>Lưu chiến dịch</button></>}>
@@ -217,7 +218,7 @@ export function CampaignsPage() {
             <Field label="Tên chiến dịch *"><input value={editCamp.name} onChange={e => setEditCamp({ ...editCamp, name: e.target.value })} /></Field>
             <Field label="Phân khúc Audience">
               <select value={editCamp.segmentId || ''} onChange={e => setEditCamp({ ...editCamp, segmentId: e.target.value })}>
-                <option value="">— Toàn bộ 10 liên hệ gần nhất —</option>
+                <option value="">— Chọn nhóm khách nhận —</option>
                 {allSegs.map(s => <option key={s.id} value={s.id}>{s.code} — {s.name} ({s.estimatedContacts})</option>)}
               </select>
             </Field>
@@ -480,7 +481,7 @@ export function AbTestsPage() {
         <div className="card-header">
           <div>
             <h1 className="card-title">Thử nghiệm A/B Test Mẫu tin & Đo lường Chuyển đổi (CTR Uplift)</h1>
-            <div className="muted">Chia tỷ lệ traffic Mẫu A vs Mẫu B, chạy mô phỏng lưu lượng & tự động Promote mẫu thắng cuộc vào Routing Rules</div>
+            <div className="muted">So hai mẫu tin bằng lượt mô phỏng, không gửi tin thật. Mẫu thắng được đưa vào luật đổi kênh.</div>
           </div>
           <div className="row" style={{ gap: 8 }}>
             <button type="button" className="btn sm" onClick={() => setEditing({ id: 0, code: '', name: '', eventType: 'COD_CONFIRM', channel: 2, variantATemplateCode: templates[0]?.code || 'ZNS_COD_CONFIRM', variantBTemplateCode: templates[1]?.code || 'ZNS_DELIVERED_QR', splitPctA: 50 })}>
@@ -522,8 +523,8 @@ export function AbTestsPage() {
                   </td>
                   <td className="right">
                     <div className="row" style={{ justifyContent: 'flex-end', gap: 5 }}>
-                      <button type="button" className="btn ghost xs" onClick={() => act(() => api.simulateAbTest(a.id, 200))}>Chạy +200 mẫu</button>
-                      <button type="button" className="btn success xs" onClick={() => act(() => api.promoteAbWinner(a.id))}>Chốt Thắng</button>
+                      <button type="button" className="btn ghost xs" onClick={() => act(() => api.simulateAbTest(a.id, 200))}>Mô phỏng 200 lượt</button>
+                      <button type="button" className="btn success xs" disabled={a.status === 'Completed' || !(a.sentA + a.sentB)} onClick={() => { if (confirm(`Chốt mẫu thắng của ${a.code}? Luật đổi kênh cùng sự kiện sẽ dùng mẫu này.`)) act(() => api.promoteAbWinner(a.id)) }}>Chốt mẫu thắng</button>
                       <button type="button" className="btn gray xs" title="Xóa" onClick={() => { if (confirm(`Xóa A/B Test ${a.code}?`)) act(() => api.deleteAbTest(a.id)) }}><Icon name="trash" size={12} /></button>
                     </div>
                   </td>

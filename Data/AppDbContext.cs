@@ -6,6 +6,7 @@ namespace MiniNotify.Data;
 public class AppDbContext : DbContext
 {
     private readonly Guid _orgId;
+    internal bool Seeding;
     public AppDbContext(DbContextOptions<AppDbContext> options, ITenantContext tenant) : base(options) => _orgId = tenant.OrgId;
 
     public DbSet<Org> Orgs => Set<Org>();
@@ -83,7 +84,9 @@ public class AppDbContext : DbContext
     public override Task<int> SaveChangesAsync(CancellationToken ct = default) { StampOrg(); return base.SaveChangesAsync(ct); }
     private void StampOrg()
     {
+        if (Seeding) return; // dữ liệu mẫu tạo cho nhiều tổ chức cùng lúc
         foreach (var e in ChangeTracker.Entries<IOrgOwned>())
-            if (e.State == EntityState.Added && e.Entity.OrgId == Guid.Empty) e.Entity.OrgId = _orgId;
+            if (e.State == EntityState.Added) e.Entity.OrgId = _orgId; // không nhận mã tổ chức từ thân yêu cầu
+            else if (e.State == EntityState.Modified && e.Property(x => x.OrgId).IsModified) e.Entity.OrgId = e.Property(x => x.OrgId).OriginalValue;
     }
 }

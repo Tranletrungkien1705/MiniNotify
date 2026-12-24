@@ -26,7 +26,8 @@ public class ApiV1Controller(INotifyService svc, ICache cache, ITenantContext te
             bi.DlqActiveCount,
             bi.FallbackRescueRatePct,
             bi.TotalCostVnd,
-            bi.ZnsSavingsVnd);
+            bi.ZnsSavingsVnd,
+            d.Days, d.Simulated);
         await cache.SetAsync(key, dto, TimeSpan.FromSeconds(30));
         Response.Headers["X-Cache"] = "MISS";
         return Ok(dto);
@@ -51,7 +52,7 @@ public class ApiV1Controller(INotifyService svc, ICache cache, ITenantContext te
         {
             Id = r.Id, Code = r.Code ?? "", Name = r.Name, Channel = (Channel)r.Channel,
             Category = r.Category ?? "Transactional", Subject = r.Subject ?? "", Body = r.Body ?? "",
-            ExternalTemplateId = r.ExternalTemplateId, SampleDataJson = r.SampleDataJson ?? "{}",
+            ExternalTemplateId = r.ExternalTemplateId, SampleDataJson = r.SampleDataJson ?? "{}", MediaUrls = string.IsNullOrWhiteSpace(r.MediaUrls) ? null : r.MediaUrls.Trim(),
             ApprovalStatus = r.ApprovalStatus ?? "Active", Active = r.Active
         });
         if (ok) await cache.RemoveByPrefixAsync($"noti:dash:{tenant.OrgId}");
@@ -162,6 +163,9 @@ public class ApiV1Controller(INotifyService svc, ICache cache, ITenantContext te
     [HttpPost("send-batch")]
     public async Task<IActionResult> SendBatch([FromBody] SendBatchReq r)
     {
+        var count = (r.Recipients ?? new()).Where(x => !string.IsNullOrWhiteSpace(x)).Select(x => x.Trim()).Distinct().Count();
+        if (count == 0) return BadRequest(new { error = "Cần ít nhất một người nhận." });
+        if (count > 200) return BadRequest(new { error = $"Mỗi lần gửi tối đa 200 người nhận, danh sách này có {count}. Chưa gửi tin nào." });
         var res = await svc.SendBatchAsync(r.TemplateCode, (Channel)r.Channel, r.Recipients ?? new(), r.Subject ?? "", r.Body ?? "", r.Data);
         await cache.RemoveByPrefixAsync($"noti:dash:{tenant.OrgId}");
         return Ok(res);
@@ -284,7 +288,9 @@ public class ApiV1Controller(INotifyService svc, ICache cache, ITenantContext te
     [HttpGet("orgs")]
     public async Task<IActionResult> Orgs([FromQuery] string? q = null, [FromQuery] int? page = null, [FromQuery] int? pageSize = null)
     {
+        var isAdmin = User.Claims.Any(c => c.Type is "role" or System.Security.Claims.ClaimTypes.Role && c.Value.ToUpperInvariant() is "ADMIN" or "SUPERADMIN" or "SYSTEMTENANTADMIN");
         var all = (await svc.OrgsAsync())
+            .Where(o => isAdmin || o.Id == tenant.OrgId) // số dư, mã số thuế của tổ chức khác chỉ quản trị viên xem
             .Where(o => string.IsNullOrWhiteSpace(q) || o.Name.Contains(q, StringComparison.OrdinalIgnoreCase) || o.Code.Contains(q, StringComparison.OrdinalIgnoreCase) || (o.TaxCode?.Contains(q, StringComparison.OrdinalIgnoreCase) ?? false))
             .Select(o => new
             {
@@ -335,7 +341,7 @@ public class ApiV1Controller(INotifyService svc, ICache cache, ITenantContext te
     {
         var org = (await svc.OrgsAsync()).FirstOrDefault(o => o.Id == id && o.IsActive);
         if (org == null) return NotFound(new { error = "Không tìm thấy tổ chức hoạt động." });
-        var opts = new CookieOptions { IsEssential = true, HttpOnly = false, SameSite = SameSiteMode.Lax, Path = "/", Expires = DateTimeOffset.UtcNow.AddDays(30) };
+        var opts = new CookieOptions { IsEssential = true, HttpOnly = true, Secure = Request.IsHttps, SameSite = SameSiteMode.Lax, Path = "/", Expires = DateTimeOffset.UtcNow.AddDays(30) };
         Response.Cookies.Append(TenantContext.CookieName, org.ApiKey, opts);
         Response.Cookies.Append("org_name", org.Name, opts);
         return Ok(new { ok = true, msg = $"Đã chuyển sang {org.Name}.", orgId = org.Id, orgName = org.Name });
@@ -347,7 +353,7 @@ public class ApiV1Controller(INotifyService svc, ICache cache, ITenantContext te
         var (ok, msg, org) = await svc.RotateOrgKeyAsync(id);
         if (ok && org != null && id == tenant.OrgId)
         {
-            var opts = new CookieOptions { IsEssential = true, HttpOnly = false, SameSite = SameSiteMode.Lax, Path = "/", Expires = DateTimeOffset.UtcNow.AddDays(30) };
+            var opts = new CookieOptions { IsEssential = true, HttpOnly = true, Secure = Request.IsHttps, SameSite = SameSiteMode.Lax, Path = "/", Expires = DateTimeOffset.UtcNow.AddDays(30) };
             Response.Cookies.Append(TenantContext.CookieName, org.ApiKey, opts);
         }
         return ok ? Ok(new { ok, msg, apiKey = org!.ApiKey, apiKeyMasked = MaskKey(org.ApiKey) }) : BadRequest(new { error = msg });
@@ -411,7 +417,7 @@ public class ApiV1Controller(INotifyService svc, ICache cache, ITenantContext te
         {
             c.Id, c.Code, c.Name, c.SegmentId, c.TemplateCode,
             channel = (int)c.Channel, channelText = Ui.Chan(c.Channel).text,
-            c.Status, c.ScheduledAt, c.RespectQuietHours, c.TotalTargetCount,
+            c.Status, scheduledAt = c.ScheduledAt.HasValue ? new DateTimeOffset(DateTime.SpecifyKind(c.ScheduledAt.Value, DateTimeKind.Unspecified), TimeSpan.FromHours(7)) : (DateTimeOffset?)null, c.RespectQuietHours, c.TotalTargetCount,
             c.SentCount, c.DeliveredCount, c.FailedCount, c.EstimatedCostVnd, c.ActualCostVnd,
             c.CreatedAt, c.StartedAt, c.CompletedAt
         }).ToList();
@@ -440,7 +446,9 @@ public class ApiV1Controller(INotifyService svc, ICache cache, ITenantContext te
     [HttpPost("campaigns/{id:int}/execute")]
     public async Task<IActionResult> ExecuteCampaign(int id)
     {
-        var (ok, msg, c) = await svc.ExecuteCampaignAsync(id);
+        // Trong giờ im lặng thì dời lịch thay vì phát tin ngay.
+        var quiet = NotifyService.InQuietHours(NotifyService.VnNow()) && (await svc.CampaignsAsync(null, null)).FirstOrDefault(x => x.Id == id) is { RespectQuietHours: true };
+        var (ok, msg, c) = quiet ? await svc.ScheduleCampaignAsync(id, NotifyService.VnNow(), true) : await svc.ExecuteCampaignAsync(id);
         await cache.RemoveByPrefixAsync($"noti:dash:{tenant.OrgId}");
         return ok ? Ok(new { ok, msg, campaign = c }) : BadRequest(new { error = msg });
     }
@@ -584,13 +592,13 @@ public class ApiV1Controller(INotifyService svc, ICache cache, ITenantContext te
     {
         t.Id, t.Code, t.Name, channel = (int)t.Channel, channelText = Ui.Chan(t.Channel).text,
         t.Category, t.Subject, t.Body, t.Version, t.ApprovalStatus, t.ExternalTemplateId,
-        t.SampleDataJson, t.Active, t.CreatedAt, t.UpdatedAt
+        t.SampleDataJson, t.MediaUrls, t.Active, t.CreatedAt, t.UpdatedAt
     };
 
     private static object ToDto(Notification n) => new
     {
         n.Id, channel = (int)n.Channel, channelText = Ui.Chan(n.Channel).text, n.ToAddress, n.Subject, n.Body,
-        status = (int)n.Status, statusText = Ui.Stat(n.Status).text, statusCss = Ui.Stat(n.Status).css,
+        status = (int)n.Status, statusText = Ui.Stat(n).text, statusCss = Ui.Stat(n).css,
         n.Provider, n.ResultCode, n.Error, n.RetryCount, n.MaxRetries, n.RetryLogsJson,
         n.IsDeadLetter, n.DlqReason, n.DlqResolved, n.DlqResolvedAt,
         n.SegmentsCount, n.UnitCostVnd, n.FallbackUsed,
@@ -609,10 +617,12 @@ public record DashDto(
     int DlqActiveCount = 0,
     double FallbackRescueRatePct = 0,
     decimal TotalCostVnd = 0,
-    decimal ZnsSavingsVnd = 0);
+    decimal ZnsSavingsVnd = 0,
+    List<NotifyDay>? Days = null,
+    int Simulated = 0);
 public record ByChannelDto(string Channel, int Count);
 
-public class TemplateReq { public int Id { get; set; } public string? Code { get; set; } public string Name { get; set; } = ""; public int Channel { get; set; } public string? Category { get; set; } public string? Subject { get; set; } public string? Body { get; set; } public string? ExternalTemplateId { get; set; } public string? SampleDataJson { get; set; } public string? ApprovalStatus { get; set; } public bool Active { get; set; } = true; }
+public class TemplateReq { public int Id { get; set; } public string? Code { get; set; } public string Name { get; set; } = ""; public int Channel { get; set; } public string? Category { get; set; } public string? Subject { get; set; } public string? Body { get; set; } public string? ExternalTemplateId { get; set; } public string? SampleDataJson { get; set; } public string? MediaUrls { get; set; } public string? ApprovalStatus { get; set; } public bool Active { get; set; } = true; }
 public class TemplatePreviewReq { public int Id { get; set; } public int? Channel { get; set; } public string? Subject { get; set; } public string? Body { get; set; } public Dictionary<string, string>? Data { get; set; } }
 public class SendReq { public int Channel { get; set; } public string? To { get; set; } public string? Subject { get; set; } public string? Body { get; set; } }
 public class SendTemplateReq { public string? Code { get; set; } public string? To { get; set; } public Dictionary<string, string>? Data { get; set; } }

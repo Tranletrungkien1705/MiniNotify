@@ -78,7 +78,7 @@ public sealed class NotifyExportService(AppDbContext db, ITenantContext? tenant 
             wsLogs.Cell(r, 6).Value = Truncate(n.Body, 500);
             wsLogs.Cell(r, 7).Value = n.Provider ?? "";
             wsLogs.Cell(r, 8).Value = n.ResultCode ?? "";
-            wsLogs.Cell(r, 9).Value = Ui.Stat(n.Status).text;
+            wsLogs.Cell(r, 9).Value = Ui.Stat(n).text;
             wsLogs.Cell(r, 10).Value = n.RetryCount;
             wsLogs.Cell(r, 11).Value = n.UnitCostVnd;
             wsLogs.Cell(r, 11).Style.NumberFormat.Format = "#,##0";
@@ -187,7 +187,7 @@ public sealed class NotifyExportService(AppDbContext db, ITenantContext? tenant 
                     Truncate(subjOrTpl, 55),
                     Truncate(n.Body, 85),
                     n.Provider ?? "—",
-                    Ui.Stat(n.Status).text,
+                    Ui.Stat(n).text,
                     FmtDt(n.SentAt ?? n.CreatedAt)
                 };
             }).ToList(),
@@ -423,8 +423,9 @@ public sealed class NotifyExportService(AppDbContext db, ITenantContext? tenant 
         return first.Keys.Select(k => new ExportColumnDto(k, k, 22)).ToList();
     }
 
-    private static object? GetCellValue(Dictionary<string, object?> row, string key)
+    private static object? GetCellValue(Dictionary<string, object?>? row, string? key)
     {
+        if (row is null || key is null) return null;
         if (row.TryGetValue(key, out var val)) return val;
         foreach (var kv in row)
         {

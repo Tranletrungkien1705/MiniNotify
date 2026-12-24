@@ -1,281 +1,161 @@
-import React, { useEffect, useState } from 'react'
+import React, { useEffect, useMemo, useRef, useState } from 'react'
 import { useNavigate } from 'react-router-dom'
-import { api, fmtDateTime, fmtVnd } from '../api'
+import { api, CHANNELS, fmtDateTime, fmtVnd } from '../api'
 import { Badge, Flash, Icon } from '../components/Ui'
-import { VinaWorkflowMap, useVinaPageExport } from '../vinacore-ui/index.js'
+import { useVinaPageExport } from '../vinacore-ui/index.js'
+import { VinaScene } from '../scene/VinaScene.jsx'
 import { NotificationDetailDrawer } from './NotificationsAndDlq'
+
+const SOURCES = {
+  dash: () => api.dashboard(),
+  bi: () => api.notifyBi(),
+  recent: () => api.notifications({ page: 1, pageSize: 8 }),
+  campaigns: () => api.campaigns(),
+  providers: () => api.providersHealth()
+}
+const nf = new Intl.NumberFormat('vi-VN')
+
+// Mỗi khối tự tải và tự báo lỗi, một nguồn hỏng không làm trắng cả trang.
+function Block({ of, state, retry, height = 90, children }) {
+  const broken = of.filter((k) => state.failed[k])
+  if (broken.length) return <p className="tl-failed" role="alert">Không tải được phần này. <button type="button" onClick={() => broken.forEach(retry)}>Thử lại</button></p>
+  if (of.some((k) => !state.data[k])) return <div className="tl-skel" style={{ height }} role="status" aria-label="Đang tải" />
+  return children()
+}
 
 export function Dashboard() {
   const nav = useNavigate()
-  const [d, setD] = useState(null)
-  const [rows, setRows] = useState([])
-  const [meta, setMeta] = useState({ providers: [], templates: 0, abTests: 0, campaigns: 0, orgs: 1 })
+  const [state, setState] = useState({ data: {}, failed: {} })
   const [selected, setSelected] = useState(null)
-  const [err, setErr] = useState('')
+  const [stage, setStage] = useState('now')
+  const axis = useRef(null)
 
   useVinaPageExport({
-    title: 'Tổng quan Luồng Omnichannel',
+    title: 'Tổng quan thông báo',
     onExportExcel: () => api.exportNotificationsXlsx(),
     onExportPdf: () => api.exportNotificationsPdf()
   }, [])
 
-  const load = async () => {
-    try {
-      const [rd, rn, rp, rt, rab, rc, ro] = await Promise.all([
-        api.dashboard(),
-        api.notifications({ page: 1, pageSize: 15 }),
-        api.providersHealth().catch(() => ({ data: [] })),
-        api.templates({ page: 1, pageSize: 1 }).catch(() => ({ data: { totalCount: 0 } })),
-        api.abTests({ page: 1, pageSize: 1 }).catch(() => ({ data: { totalCount: 0 } })),
-        api.campaigns({ page: 1, pageSize: 1 }).catch(() => ({ data: { totalCount: 0 } })),
-        api.orgs({ page: 1, pageSize: 1 }).catch(() => ({ data: { totalCount: 1 } }))
-      ])
-      setD(rd.data)
-      const nextRows = rn.data?.items || rn.data || []
-      setRows(nextRows)
-      setSelected(prev => prev ? (nextRows.find(x => x.id === prev.id) || prev) : null)
-      const tList = rt.data?.items || rt.data || []
-      const abList = rab.data?.items || rab.data || []
-      const cList = rc.data?.items || rc.data || []
-      const oList = ro.data?.items || ro.data || []
-      setMeta({
-        providers: rp.data || [],
-        templates: rt.data?.totalCount ?? tList.length,
-        abTests: rab.data?.totalCount ?? abList.length,
-        campaigns: rc.data?.totalCount ?? cList.length,
-        orgs: ro.data?.totalCount ?? oList.length
-      })
-    } catch (e) { setErr(e.message) }
-  }
+  const load = (key) => SOURCES[key]()
+    .then((r) => setState((s) => ({ data: { ...s.data, [key]: r.data }, failed: { ...s.failed, [key]: false } })))
+    .catch(() => setState((s) => ({ ...s, failed: { ...s.failed, [key]: true } })))
+  const loadAll = () => Promise.all(Object.keys(SOURCES).map(load))
   useEffect(() => {
-    load()
-    const onRefresh = () => load()
-    window.addEventListener('mininotify-refresh', onRefresh)
-    return () => window.removeEventListener('mininotify-refresh', onRefresh)
+    loadAll()
+    window.addEventListener('mininotify-refresh', loadAll)
+    return () => window.removeEventListener('mininotify-refresh', loadAll)
   }, [])
 
-  if (err) return <Flash msg={{ ok: false, text: err }} />
-  if (!d) return <div className="card muted">Đang tải tổng quan thông báo…</div>
+  // Mốc nào chạm giữa màn hình thì cảnh biển đổi theo mốc đó.
+  useEffect(() => {
+    const io = new IntersectionObserver((list) => { const on = list.find((x) => x.isIntersecting); if (on) setStage(on.target.dataset.mark) }, { rootMargin: '-38% 0px -58% 0px' })
+    axis.current.querySelectorAll('[data-mark]').forEach((el) => io.observe(el))
+    return () => io.disconnect()
+  }, [])
 
-  const maxChan = Math.max(1, ...(d.byChannel || []).map(x => x.count))
-  const maxStat = Math.max(1, d.sent, d.delivered, d.failed)
-  const openCircuits = meta.providers.filter(p => p.circuitState === 'Open').length
-  const deliveryRate = d.total ? Math.round(((d.delivered + d.sent) / d.total) * 100) : 0
-
-  const workflowSteps = [
-    {
-      id: 'b1', stepNo: 1, phase: 'input',
-      title: 'Tổ chức & Nhà cung cấp ZNS/SMS/Email',
-      subtitle: 'Cấu hình khóa kết nối & cam kết chất lượng ZaloOA, SMSBrand, SMTP, FCM',
-      role: 'Quản trị',
-      count: `${meta.orgs} org · ${meta.providers.length} NCC`,
-      status: 'ok',
-      to: '/providers?tab=orgs'
-    },
-    {
-      id: 'b2', stepNo: 2, phase: 'input',
-      title: 'Soạn Mẫu Tin & Bảng giá Nhà mạng',
-      subtitle: 'Soạn biến {{code}}, đếm Segment SMS & bảng giá ZNS/SMS',
-      role: 'Marketing',
-      count: meta.templates,
-      countLabel: 'mẫu tin',
-      status: 'ok',
-      to: '/templates?tab=pricing'
-    },
-    {
-      id: 'b3', stepNo: 3, phase: 'approve',
-      title: 'Duyệt Mẫu 4 mắt & Thử nghiệm A/B',
-      subtitle: 'Kiểm duyệt 4 mắt trước publish & đo CTR Uplift mẫu A/B',
-      role: 'Kiểm soát',
-      count: meta.abTests,
-      countLabel: 'A/B test',
-      status: 'ok',
-      to: '/ab-tests?tab=approval',
-      passLabel: 'Bước 4 · Đẩy Chiến dịch',
-      passRoute: '/campaigns',
-      failLabel: 'Chỉnh sửa Mẫu tin',
-      failRoute: '/templates'
-    },
-    {
-      id: 'b4', stepNo: 4, phase: 'process',
-      title: 'Chiến dịch & Đẩy Hàng đợi Outbox',
-      subtitle: 'Lập lịch Audience (tuân thủ giờ im lặng) & đẩy Outbox đa kênh',
-      role: 'Vận hành',
-      count: meta.campaigns,
-      countLabel: 'chiến dịch',
-      status: 'ok',
-      to: '/campaigns'
-    },
-    {
-      id: 'b5', stepNo: 5, phase: 'process',
-      title: 'Tự động chuyển ZNS→SMS & Ngắt kết nối tự động',
-      subtitle: 'Ngắt mạch cầu dao 0ms khi NCC lỗi & tự động chuyển kênh dự phòng',
-      role: 'Hệ thống',
-      count: openCircuits > 0 ? `${openCircuits} Circuit mở` : `${meta.providers.length} Closed`,
-      pendingCount: openCircuits,
-      status: openCircuits > 0 ? 'danger' : 'ok',
-      to: '/providers',
-      passLabel: 'Bước 7 · Phễu & SLA',
-      passRoute: '/reports',
-      failLabel: 'Xử lý Hàng đợi DLQ',
-      failRoute: '/dlq?tab=reconcile'
-    },
-    {
-      id: 'b6', stepNo: 6, phase: 'finance',
-      title: 'Hàng đợi Lỗi DLQ & Đối soát Cước',
-      subtitle: 'Sửa payload DLQ Requeue hàng loạt & đối soát cước nhà mạng',
-      role: 'Kế toán',
-      count: d.dlqActiveCount ?? 0,
-      countLabel: 'DLQ',
-      pendingCount: d.dlqActiveCount ?? 0,
-      status: (d.dlqActiveCount ?? 0) > 0 ? 'warn' : 'ok',
-      to: '/dlq?tab=reconcile',
-      passLabel: 'Bước 7 · Báo cáo Phễu',
-      passRoute: '/reports',
-      failLabel: 'Kiểm tra Định tuyến',
-      failRoute: '/routing'
-    },
-    {
-      id: 'b7', stepNo: 7, phase: 'done',
-      title: 'Phễu Giao tin, OTP, Mục tiêu phản hồi & Chi phí',
-      subtitle: 'Theo dõi Acceptance/Delivered, tỷ lệ cứu vãn & tiết kiệm ZNS',
-      role: 'Quản lý',
-      count: `${deliveryRate}% đạt`,
-      status: 'ok',
-      to: '/reports'
-    }
-  ]
+  const { dash, bi, recent, campaigns, providers } = state.data
+  const channels = useMemo(() => (bi?.byChannel || []).filter((c) => c.total > 0), [bi])
+  const scene = useMemo(() => ({ stage, rows: channels.map((c) => ({ value: c.total, bad: c.dlq > 0 })) }), [channels, stage])
+  const campaignList = campaigns?.items || campaigns || []
+  const todos = dash && campaigns && providers ? [
+    { n: dash.dlqActiveCount, text: 'tin gửi lỗi chờ xử lý', to: '/dlq' },
+    { n: (providers.items || providers).filter((p) => p.circuitState === 'Open').length, text: 'nhà cung cấp đang bị ngắt', to: '/providers' },
+    { n: campaignList.filter((c) => c.status === 'Draft').length, text: 'chiến dịch còn là bản nháp', to: '/campaigns' },
+    { n: campaignList.filter((c) => c.status === 'Scheduled').length, text: 'chiến dịch đã hẹn giờ', to: '/campaigns' }
+  ].filter((t) => t.n > 0) : []
+  const days = dash?.days || []
+  const top = Math.max(1, ...days.map((d) => d.ok + d.failed))
+  const weekTotal = days.reduce((n, d) => n + d.ok + d.failed, 0)
+  const rows = recent?.items || recent || []
 
   return (
-    <>
-      <VinaWorkflowMap
-        title="Bản đồ Luồng Thông báo Đa kênh & Outbox (7 Bước)"
-        subtitle="Lọc theo vai trò hoặc bấm vào từng bước để đi thẳng tới màn hình kiểm soát, A/B Test, Ngắt kết nối tự động hay Đối soát cước."
-        steps={workflowSteps}
-        activeStepId="b1"
-        onSelectStep={(step) => (step?.route || step?.to) && nav(step.route || step.to)}
-      />
-
-      <div className="kpi-grid">
-        <div className="kpi">
-          <div className="kpi-top"><span className="kpi-label">Tổng thông báo</span><div className="kpi-icon"><Icon name="send" size={17} /></div></div>
-          <div className="kpi-val">{d.total}</div>
-          <div className="kpi-sub"><span>Email · SMS · Zalo · Push · Webhook</span></div>
-        </div>
-        <div className="kpi">
-          <div className="kpi-top"><span className="kpi-label">Đã đến người nhận</span><div className="kpi-icon"><Icon name="check" size={17} /></div></div>
-          <div className="kpi-val" style={{ color: 'var(--ok)' }}>{d.delivered}</div>
-          <div className="kpi-sub"><span>Sent chờ xác nhận: {d.sent}</span><span className="delta-up">{d.total ? Math.round(((d.delivered + d.sent) / d.total) * 100) : 0}%</span></div>
-        </div>
-        <div className="kpi" style={{ cursor: 'pointer' }} onClick={() => nav('/dlq')}>
-          <div className="kpi-top"><span className="kpi-label">Thất bại / DLQ tồn</span><div className="kpi-icon"><Icon name="dlq" size={17} /></div></div>
-          <div className="kpi-val" style={{ color: 'var(--err)' }}>{d.failed} <span className="muted" style={{ fontSize: 13 }}>({d.dlqActiveCount ?? 0} DLQ)</span></div>
-          <div className="kpi-sub"><span>Auto-Fallback cứu vãn: {d.fallbackRescueRatePct ?? 0}%</span></div>
-        </div>
-        <div className="kpi" style={{ cursor: 'pointer' }} onClick={() => nav('/reports')}>
-          <div className="kpi-top"><span className="kpi-label">Cước & Tiết kiệm ZNS</span><div className="kpi-icon"><Icon name="bar" size={17} /></div></div>
-          <div className="kpi-val" style={{ color: 'var(--brand)', fontSize: 19 }}>{fmtVnd(d.totalCostVnd)}</div>
-          <div className="kpi-sub"><span>Tiết kiệm ZNS: {fmtVnd(d.znsSavingsVnd)}</span></div>
-        </div>
+    <div className="tl" data-dash="dong-thoi-gian">
+      <div className="tl-sky">
+        <VinaScene
+          className="tl-scene"
+          label="Lưu lượng từng kênh gửi tin"
+          load={() => import('../scene/lighthouse.js')}
+          data={scene}
+          items={channels.map((c) => ({ label: c.channel, note: `${nf.format(c.total)} tin${c.failed ? `, ${c.failed} lỗi` : ''}` }))}
+          onPick={(i) => { const c = CHANNELS.indexOf(channels[i]?.channel); nav(c >= 0 ? `/notifications?channel=${c}` : '/notifications') }}
+        />
+        {bi && channels.length === 0 && <p className="tl-empty">Chưa có tin nào được gửi, nên chưa có phao kênh nào trên biển.</p>}
       </div>
 
-      <div className="charts-grid">
-        <div className="card">
-          <div className="card-header"><h2 className="card-title">Lưu lượng theo kênh gửi</h2><span className="pill">{d.byChannel.length} kênh hoạt động</span></div>
-          <svg viewBox="0 0 460 155" style={{ width: '100%', height: 160 }} role="img" aria-label="Lưu lượng theo kênh">
-            {d.byChannel.map((x, i) => {
-              const y = 10 + i * 28
-              const w = Math.max(10, (x.count / maxChan) * 255)
-              return (
-                <g key={x.channel}>
-                  <text x="4" y={y + 14} fontSize="12" fill="#475569" fontWeight="600">{x.channel}</text>
-                  <rect x="95" y={y + 3} width="255" height="15" rx="5" fill="#f0fdfa" />
-                  <rect x="95" y={y + 3} width={w} height="15" rx="5" fill="#0f766e" />
-                  <text x="364" y={y + 14} fontSize="12" fill="#0f172a" fontWeight="700">{x.count} tin</text>
-                </g>
-              )
-            })}
-            {d.byChannel.length === 0 && <text x="12" y="40" fontSize="13" fill="#64748b">Chưa có dữ liệu kênh gửi.</text>}
-          </svg>
-        </div>
-
-        <div className="card">
-          <div className="card-header"><h2 className="card-title">Phễu trạng thái giao nhận</h2></div>
-          <svg viewBox="0 0 360 155" style={{ width: '100%', height: 160 }} role="img" aria-label="Phễu trạng thái">
-            {[
-              { lbl: 'Đã nhận', v: d.delivered, c: '#059669' },
-              { lbl: 'Đã gửi', v: d.sent, c: '#0284c7' },
-              { lbl: 'Thất bại', v: d.failed, c: '#dc2626' }
-            ].map((b, i) => (
-              <g key={b.lbl}>
-                <text x="4" y={20 + i * 38 + 13} fontSize="12" fill="#475569" fontWeight="600">{b.lbl}</text>
-                <rect x="95" y={20 + i * 38} width="190" height="17" rx="5" fill="#f1f5f9" />
-                <rect x="95" y={20 + i * 38} width={Math.max(8, (b.v / maxStat) * 190)} height="17" rx="5" fill={b.c} />
-                <text x="298" y={20 + i * 38 + 13} fontSize="12" fill="#0f172a" fontWeight="700">{b.v}</text>
-              </g>
-            ))}
-          </svg>
-        </div>
-      </div>
-
-      <div className="card">
-        <div className="card-header">
-          <div>
-            <h2 className="card-title">Thông báo gần đây</h2>
-            <span className="muted">Nhấp vào dòng để xem nội dung, Delivery/Retry Logs &amp; thao tác gửi lại</span>
+      <ol className="tl-axis" ref={axis}>
+        <li className="tl-mark tl-now" data-mark="now">
+          <h1>Tin gửi thành công</h1>
+          <Block of={['dash']} state={state} retry={load} height={150}>
+            {() => (
+              <>
+                <p className="tl-hero">{nf.format(dash.sent + dash.delivered)}</p>
+                <p>{dash.total ? `Trên ${nf.format(dash.total)} tin đã phát, tổng cước ${fmtVnd(dash.totalCostVnd)}.` : 'Chưa có tin nào được phát.'}</p>
+                {dash.simulated > 0 && <p>{`Trong đó ${nf.format(dash.simulated)} tin mới lưu trong hệ thống, vì kênh chưa nối nhà cung cấp.`}</p>}
+              </>
+            )}
+          </Block>
+          <div className="tl-actions">
+            <button type="button" className="btn" onClick={() => nav('/send')}>Gửi thông báo</button>
+            <button type="button" className="tl-link" onClick={() => nav('/campaigns')}>Mở chiến dịch</button>
           </div>
-        </div>
-        <div className="table-wrap">
-          <table>
-            <colgroup>
-              <col style={{ width: 90 }} />
-              <col style={{ width: 205 }} />
-              <col style={{ width: 250 }} />
-              <col style={{ width: 130 }} />
-              <col style={{ width: 110 }} />
-              <col style={{ width: 155 }} />
-              <col style={{ width: 32 }} />
-            </colgroup>
-            <thead>
-              <tr>
-                <th>Kênh</th>
-                <th>Người nhận</th>
-                <th>Tiêu đề / Nội dung</th>
-                <th>Nhà cung cấp</th>
-                <th>Trạng thái</th>
-                <th>Thời gian</th>
-                <th></th>
-              </tr>
-            </thead>
-            <tbody>
-              {rows.slice(0, 8).map(n => (
-                <tr key={n.id} className="clickable" onClick={() => setSelected(n)}>
-                  <td><span className="badge primary">{n.channelText}</span></td>
-                  <td><span className="cell-ellipsis mono" title={n.toAddress}>{n.toAddress}</span></td>
-                  <td>
-                    <span className="cell-ellipsis" title={`${n.subject || ''} ${n.body || ''}`}>
-                      {n.subject ? <strong>{n.subject} </strong> : null}
-                      <span className="muted">{n.body}</span>
-                    </span>
-                  </td>
-                  <td className="muted">
-                    <span className="cell-ellipsis">
-                      {n.provider || '—'}{n.retryCount > 0 ? ` · retry ${n.retryCount}` : ''}
-                    </span>
-                  </td>
-                  <td><Badge text={n.statusText} css={n.statusCss} /></td>
-                  <td className="muted tnum">{fmtDateTime(n.createdAt)}</td>
-                  <td className="right"><span className="row-arrow">›</span></td>
-                </tr>
-              ))}
-              {rows.length === 0 && <tr><td colSpan={7} className="muted" style={{ padding: 20 }}>Chưa có dữ liệu thông báo.</td></tr>}
-            </tbody>
-          </table>
-        </div>
-      </div>
+        </li>
 
-      {selected && <NotificationDetailDrawer n={selected} onClose={() => setSelected(null)} onChanged={load} />}
-    </>
+        <li className="tl-mark" data-mark="todo">
+          <h2>Cần xử lý hôm nay</h2>
+          <Block of={['dash', 'campaigns', 'providers']} state={state} retry={load}>
+            {() => todos.length === 0 ? <p>Không còn việc nào đang chờ.</p> : (
+              <ul className="tl-todo">
+                {todos.map((t) => <li key={t.text}><button type="button" onClick={() => nav(t.to)}><strong>{t.n}</strong><span>{t.text}</span></button></li>)}
+              </ul>
+            )}
+          </Block>
+        </li>
+
+        <li className="tl-mark" data-mark="week">
+          <h2>Bảy ngày qua</h2>
+          <Block of={['dash']} state={state} retry={load} height={200}>
+            {() => weekTotal === 0 ? <p>Bảy ngày qua chưa có tin nào.</p> : (
+              <>
+                <p>{`${nf.format(weekTotal)} tin, ${nf.format(days.reduce((n, d) => n + d.failed, 0))} tin lỗi.`}</p>
+                <div className="tl-chart" role="img" aria-label={days.map((d) => `${d.day.slice(8)}/${d.day.slice(5, 7)}: ${d.ok} gửi được, ${d.failed} lỗi`).join('; ')}>
+                  {days.map((d) => (
+                    <div key={d.day} tabIndex={0} data-tip={`${d.ok} gửi được, ${d.failed} lỗi`}>
+                      <b>{d.ok + d.failed || ''}</b>
+                      <span className="bad" style={{ height: `${(d.failed / top) * 120}px` }} />
+                      <span style={{ height: `${(d.ok / top) * 120}px` }} />
+                      <small>{`${d.day.slice(8)}/${d.day.slice(5, 7)}`}</small>
+                    </div>
+                  ))}
+                </div>
+                <p className="tl-legend"><i /> Gửi được <i className="bad" /> Lỗi</p>
+              </>
+            )}
+          </Block>
+        </li>
+
+        <li className="tl-mark" data-mark="recent">
+          <h2>Tin vừa gửi</h2>
+          <Block of={['recent']} state={state} retry={load} height={320}>
+            {() => rows.length === 0 ? <p>Chưa có tin nào.</p> : (
+              <ul className="tl-list">
+                {rows.map((n) => (
+                  <li key={n.id} className={n.status === 3 ? 'bad' : ''}>
+                    <button type="button" onClick={() => setSelected(n)}>
+                      <time>{fmtDateTime(n.createdAt)}</time>
+                      <strong>{n.subject || n.body}</strong>
+                      <span>{`${n.channelText} tới ${n.toAddress}. ${n.statusText}.`}</span>
+                    </button>
+                  </li>
+                ))}
+              </ul>
+            )}
+          </Block>
+          <button type="button" className="tl-link" onClick={() => nav('/notifications')}>Xem toàn bộ nhật ký</button>
+        </li>
+      </ol>
+
+      {selected && <NotificationDetailDrawer n={rows.find((x) => x.id === selected.id) || selected} onClose={() => setSelected(null)} onChanged={loadAll} />}
+    </div>
   )
 }
 

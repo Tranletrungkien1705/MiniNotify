@@ -13,6 +13,10 @@ public static class Ui
         _ => (c.ToString(), "secondary", "bi-question")
     };
 
+    /// <summary>Kênh chưa nối nhà cung cấp thì tin chỉ nằm trong hệ thống, không được ghi là "Đã gửi".</summary>
+    public static (string text, string css) Stat(Notification n) =>
+        n.Status == NotiStatus.Sent && n.ResultCode == NotifyService.SimCode ? ("Chỉ lưu, chưa gửi", "warning") : Stat(n.Status);
+
     public static (string text, string css) Stat(NotiStatus s) => s switch
     {
         NotiStatus.Queued    => ("Chờ gửi", "secondary"),

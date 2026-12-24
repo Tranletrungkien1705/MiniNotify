@@ -35,6 +35,8 @@ builder.Services.AddScoped<INotifyService, NotifyService>();
 builder.Services.AddScoped<INotifyExportService, NotifyExportService>();
 builder.Services.AddMiniNotifyVinaPlatform(conn);
 builder.Services.AddHttpClient();
+builder.Services.AddHttpClient("webhook").ConfigurePrimaryHttpMessageHandler(() => new SocketsHttpHandler { AllowAutoRedirect = false, ConnectCallback = NotifyService.ConnectPublicOnlyAsync });
+if (!builder.Environment.IsEnvironment("Testing")) builder.Services.AddHostedService<CampaignScheduler>();
 var ssoAuthority = Environment.GetEnvironmentVariable("SSO_AUTHORITY") ?? "https://minisso-pw2f.onrender.com";
 var ssoClientSecret = Environment.GetEnvironmentVariable("SSO_CLIENT_SECRET") ?? "";
 
@@ -64,13 +66,10 @@ var accessPolicy = new Microsoft.AspNetCore.Authorization.AuthorizationPolicyBui
     })
     .Build();
 
+// Kèm cookie thì chỉ nhận đúng địa chỉ của app. App khác chỉ mở liên kết sang đây, không gọi API từ trình duyệt.
+var corsLocal = !builder.Environment.IsProduction();
 builder.Services.AddCors(o => o.AddDefaultPolicy(p => p
-    .SetIsOriginAllowed(origin =>
-    {
-        if (!Uri.TryCreate(origin, UriKind.Absolute, out var u)) return false;
-        if (u.Host == "localhost" || u.Host == "127.0.0.1") return true;
-        return u.Scheme == "https" && u.Host.EndsWith(".onrender.com", StringComparison.OrdinalIgnoreCase);
-    })
+    .SetIsOriginAllowed(origin => CorsHosts.Allows(origin, corsLocal))
     .AllowAnyHeader().AllowAnyMethod().AllowCredentials()));
 builder.Services.AddAuthentication(JwtBearerDefaults.AuthenticationScheme).AddJwtBearer(o =>
 {
@@ -101,6 +100,7 @@ builder.Services.AddAuthorization(o =>
     o.FallbackPolicy = accessPolicy;
 });
 builder.Services.AddSingleton<StartupSeedState>();
+builder.Services.ConfigureHttpJsonOptions(o => o.SerializerOptions.Converters.Add(new UtcDateTimeConverter()));
 builder.Services.Configure<ForwardedHeadersOptions>(o =>
 {
     o.ForwardedHeaders = ForwardedHeaders.XForwardedProto | ForwardedHeaders.XForwardedHost;
@@ -108,7 +108,8 @@ builder.Services.Configure<ForwardedHeadersOptions>(o =>
     o.KnownProxies.Clear();
 });
 builder.Services.AddFleetObs();
-builder.Services.AddControllers(o => o.Filters.Add(new Microsoft.AspNetCore.Mvc.Authorization.AuthorizeFilter(accessPolicy)));
+builder.Services.AddControllers(o => o.Filters.Add(new Microsoft.AspNetCore.Mvc.Authorization.AuthorizeFilter(accessPolicy)))
+    .AddJsonOptions(o => o.JsonSerializerOptions.Converters.Add(new UtcDateTimeConverter()));
 
 var app = builder.Build();
 app.UseForwardedHeaders();
@@ -164,6 +165,8 @@ app.Use(async (ctx, next) =>
 app.Use(async (ctx, next) =>
 {
     var key = ctx.Request.Headers["X-Api-Key"].FirstOrDefault();
+    // Khóa mẫu nằm trong mã nguồn: ngoài máy phát triển, ai cũng biết khóa này nên không được coi là đăng nhập.
+    if (key == TenantContext.DefaultApiKey && !app.Environment.IsDevelopment()) key = null;
     if (string.IsNullOrWhiteSpace(key)) ctx.Request.Cookies.TryGetValue(TenantContext.CookieName, out key);
     if (!string.IsNullOrWhiteSpace(key) && ctx.Request.Path.StartsWithSegments("/api") && !ctx.Request.Path.StartsWithSegments("/api/auth"))
     {
@@ -173,7 +176,7 @@ app.Use(async (ctx, next) =>
         if (org != null)
         {
             ctx.RequestServices.GetRequiredService<ITenantContext>().OrgId = org.Id;
-            ctx.Items["MiniNotify.ApiKeyOrgId"] = org.Id;
+            if (key != TenantContext.DefaultApiKey || app.Environment.IsDevelopment()) ctx.Items["MiniNotify.ApiKeyOrgId"] = org.Id;
         }
     }
     await next();
@@ -221,7 +224,7 @@ app.MapGet("/api/summary", async (INotifyService svc) =>
     return Results.Ok(new { total = d.Total, sent = d.Sent, delivered = d.Delivered, failed = d.Failed });
 }).RequireAuthorization();
 
-// API gá»­i thĂ´ng bĂ¡o â€” theo máº«u + data, hoáº·c trá»±c tiáº¿p.
+// API gửi thông báo — theo mẫu + data, hoặc trực tiếp.
 app.MapPost("/api/send", async (SendDto dto, INotifyService svc) =>
 {
     SendResult r;
@@ -229,11 +232,11 @@ app.MapPost("/api/send", async (SendDto dto, INotifyService svc) =>
         r = await svc.SendByTemplateAsync(dto.TemplateCode!, dto.To ?? "", dto.Data ?? new());
     else if (Enum.TryParse<Channel>(dto.Channel, true, out var ch))
         r = await svc.SendDirectAsync(ch, dto.To ?? "", dto.Subject ?? "", dto.Body ?? "");
-    else return Results.BadRequest(new { error = "Cáº§n templateCode hoáº·c channel há»£p lá»‡." });
+    else return Results.BadRequest(new { error = "Cần templateCode hoặc channel hợp lệ." });
     return r.ok ? Results.Ok(new { id = r.id, status = r.status }) : Results.BadRequest(new { id = r.id, status = r.status, error = r.msg });
 }).RequireAuthorization();
 
-// Webhook nhĂ  cung cáº¥p bĂ¡o Ä‘Ă£ Ä‘áº¿n ngÆ°á»i nháº­n.
+// Webhook nhà cung cấp báo đã đến người nhận.
 app.MapPost("/api/delivery/callback", async (DeliveryDto dto, INotifyService svc) =>
 {
     var (ok, msg) = await svc.MarkDeliveredAsync(dto.Id);
@@ -242,7 +245,7 @@ app.MapPost("/api/delivery/callback", async (DeliveryDto dto, INotifyService svc
 
 app.MapPost("/api/orgs/register", async (RegisterOrgDto dto, AppDbContext db) =>
 {
-    if (string.IsNullOrWhiteSpace(dto.Name)) return Results.BadRequest(new { error = "Cáº§n Name." });
+    if (string.IsNullOrWhiteSpace(dto.Name)) return Results.BadRequest(new { error = "Cần Name." });
     var org = new Org
     {
         Code = "ORG-" + Guid.NewGuid().ToString("N")[..4].ToUpperInvariant(),
@@ -254,10 +257,10 @@ app.MapPost("/api/orgs/register", async (RegisterOrgDto dto, AppDbContext db) =>
     return Results.Ok(new { orgId = org.Id, apiKey = org.ApiKey });
 }).RequireAuthorization();
 
-// Import máº«u thĂ´ng bĂ¡o (dedupe theo Code)
+// Import mẫu thông báo (dedupe theo Code)
 app.MapPost("/api/import/templates", async (List<ImportTemplateDto> rows, AppDbContext db, ITenantContext tc) =>
 {
-    if (rows == null || rows.Count == 0) return Results.BadRequest(new { error = "KhĂ´ng cĂ³ dá»¯ liá»‡u." });
+    if (rows == null || rows.Count == 0) return Results.BadRequest(new { error = "Không có dữ liệu." });
     int added = 0, skipped = 0;
     var orgId = tc.OrgId;
     var existCodes = db.Templates.Where(t => t.OrgId == orgId).Select(t => t.Code).ToHashSet();
@@ -277,10 +280,10 @@ app.MapPost("/api/import/templates", async (List<ImportTemplateDto> rows, AppDbC
     return Results.Ok(new { added, skipped, total = added + skipped });
 }).RequireAuthorization();
 
-// Import lá»‹ch sá»­ thĂ´ng bĂ¡o
+// Import lịch sử thông báo
 app.MapPost("/api/import/notifications", async (List<ImportNotifDto> rows, AppDbContext db, ITenantContext tc) =>
 {
-    if (rows == null || rows.Count == 0) return Results.BadRequest(new { error = "KhĂ´ng cĂ³ dá»¯ liá»‡u." });
+    if (rows == null || rows.Count == 0) return Results.BadRequest(new { error = "Không có dữ liệu." });
     int added = 0;
     var orgId = tc.OrgId;
     foreach (var row in rows)
@@ -291,8 +294,7 @@ app.MapPost("/api/import/notifications", async (List<ImportNotifDto> rows, AppDb
             OrgId = orgId, Channel = (Channel)Math.Clamp(row.Channel, 0, 4),
             ToAddress = row.To.Trim(), Subject = row.Subject?.Trim() ?? "",
             Body = row.Body?.Trim() ?? "", Status = NotiStatus.Sent,
-            Provider = row.Provider ?? "import", SentAt = row.SentAt ?? DateTime.UtcNow,
-            DeliveredAt = row.SentAt ?? DateTime.UtcNow
+            Provider = row.Provider ?? "import", SentAt = row.SentAt ?? DateTime.UtcNow
         });
         added++;
     }
@@ -311,9 +313,9 @@ app.MapPost("/api/v1/auth/workspace-session", (
         var actor = NotifyActorAuth.ResolveActor(http);
         return Results.Ok(new { ok = true, userId = actor.UserId, fullName = actor.FullName, roles = actor.Roles });
     }
-    var role = string.IsNullOrWhiteSpace(req.Role) ? "Váº­n hĂ nh ZNS/SMS/Email" : req.Role.Trim();
+    var role = string.IsNullOrWhiteSpace(req.Role) ? "Vận hành ZNS/SMS/Email" : req.Role.Trim();
     var userId = string.IsNullOrWhiteSpace(req.UserId) ? $"notify-{role.ToLowerInvariant().Replace(" ", "-").Replace("/", "-")}" : req.UserId.Trim();
-    var fullName = string.IsNullOrWhiteSpace(req.FullName) ? $"ChuyĂªn viĂªn {role}" : req.FullName.Trim();
+    var fullName = string.IsNullOrWhiteSpace(req.FullName) ? $"Chuyên viên {role}" : req.FullName.Trim();
     var token = NotifyActorAuth.ProtectSessionCookie(dp, userId, req.Email, fullName, role);
     http.Response.Cookies.Append(NotifyActorAuth.SessionCookieName, token, new CookieOptions
     {

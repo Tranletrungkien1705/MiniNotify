@@ -39,6 +39,7 @@ public class Template : IOrgOwned
     public string ApprovalStatus { get; set; } = "Active";  // Draft / PendingReview / Active / Archived
     public string? ExternalTemplateId { get; set; }
     public string SampleDataJson { get; set; } = "{}";
+    public string? MediaUrls { get; set; }                  // địa chỉ ảnh, video, PDF trong kho tệp, mỗi dòng một tệp
     public bool Active { get; set; } = true;
     public DateTime CreatedAt { get; set; } = DateTime.UtcNow;
     public DateTime UpdatedAt { get; set; } = DateTime.UtcNow;

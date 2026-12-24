@@ -134,6 +134,20 @@ export const api = {
   exportTablePdf: (payload) => downloadBlob('/export/table.pdf', payload?.fileName || 'bao-cao.pdf', { method: 'POST', body: payload })
 }
 
+/** Giá trị cho ô chọn ngày giờ, theo giờ của máy người dùng (toISOString trả giờ UTC, lệch 7 tiếng). */
+export const localInput = (d) => new Date(d.getTime() - d.getTimezoneOffset() * 60000).toISOString().slice(0, 16)
+export const canRunCampaign = (c) => ['Draft', 'Scheduled', 'Paused'].includes(c?.status)
+export const CAMPAIGN_STATUS = { Draft: 'Bản nháp', Scheduled: 'Đã hẹn giờ', Running: 'Đang chạy', Paused: 'Tạm dừng', Completed: 'Hoàn tất', Cancelled: 'Đã hủy' }
+
+export async function uploadMedia(file) {
+  const form = new FormData()
+  form.append('file', file)
+  const res = await fetch('/api/v1/vina-media/upload', { method: 'POST', credentials: 'same-origin', body: form })
+  const data = await res.json().catch(() => null)
+  if (!res.ok || !data?.url) throw new Error(data?.message || `Không tải được tệp lên (lỗi ${res.status})`)
+  return data.url
+}
+
 export const fmtDateTime = (s) => s ? new Date(s).toLocaleString('vi-VN') : '—'
 export const fmtVnd = (n) => `${Number(n || 0).toLocaleString('vi-VN')}đ`
 export const CHANNELS = ['Email', 'SMS', 'Zalo', 'Push', 'Webhook']

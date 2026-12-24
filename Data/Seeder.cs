@@ -9,8 +9,19 @@ public static class Seeder
 {
     public static readonly Guid SecondaryOrgId = new("eeeeeeee-1111-4000-8000-000000000002");
 
-    public static async Task SeedAsync(AppDbContext db)
+    public static Task SeedAsync(AppDbContext db) => AsSeed(db, SeedCoreAsync);
+    public static Task SeedRichEnterpriseDataAsync(AppDbContext db) => AsSeed(db, SeedRichCoreAsync);
+
+    private static async Task AsSeed(AppDbContext db, Func<AppDbContext, Task> work)
     {
+        db.Seeding = true;
+        try { await work(db); } finally { db.Seeding = false; }
+    }
+
+    private static async Task SeedCoreAsync(AppDbContext db)
+    {
+        // Hai tiến trình khởi động cùng lúc (rolling deploy) phải lần lượt tạo bảng và nạp dữ liệu
+        await using var startupLock = await VinaCore.Core.Data.VinaSafeMigrator.LockStartupAsync(Microsoft.EntityFrameworkCore.RelationalDatabaseFacadeExtensions.GetConnectionString(db.Database) ?? "", "mininotify");
         await db.Database.EnsureCreatedAsync();
         await VinaCore.Data.VinaEfSchemaHealer.EnsureSchemaAsync(db);
         await MigrateSqliteAutoAsync(db);
@@ -63,11 +74,11 @@ public static class Seeder
             await db.SaveChangesAsync();
         }
 
-        await SeedRichEnterpriseDataAsync(db);
+        await SeedRichCoreAsync(db);
     }
 
     /// <summary>Backfill mẫu thông báo đa kênh, phiên bản mẫu, luật định tuyến và nhật ký gửi thực tế — 100% idempotent.</summary>
-    public static async Task SeedRichEnterpriseDataAsync(AppDbContext db)
+    private static async Task SeedRichCoreAsync(AppDbContext db)
     {
         var orgId = TenantContext.DefaultOrgId;
 
@@ -531,6 +542,7 @@ public static class Seeder
             "ALTER TABLE \"Templates\" ADD COLUMN \"ApprovalStatus\" TEXT NOT NULL DEFAULT 'Active'",
             "ALTER TABLE \"Templates\" ADD COLUMN \"ExternalTemplateId\" TEXT NULL",
             "ALTER TABLE \"Templates\" ADD COLUMN \"SampleDataJson\" TEXT NOT NULL DEFAULT '{}'",
+            "ALTER TABLE \"Templates\" ADD COLUMN \"MediaUrls\" TEXT NULL",
             "ALTER TABLE \"Templates\" ADD COLUMN \"UpdatedAt\" TEXT NOT NULL DEFAULT '2026-01-01'",
             "ALTER TABLE \"Notifications\" ADD COLUMN \"TemplateVersion\" INTEGER NOT NULL DEFAULT 1",
             "ALTER TABLE \"Notifications\" ADD COLUMN \"EventType\" TEXT NULL",
@@ -604,6 +616,7 @@ public static class Seeder
             "ALTER TABLE mininotify.\"Templates\" ADD COLUMN IF NOT EXISTS \"ApprovalStatus\" text NOT NULL DEFAULT 'Active'",
             "ALTER TABLE mininotify.\"Templates\" ADD COLUMN IF NOT EXISTS \"ExternalTemplateId\" text NULL",
             "ALTER TABLE mininotify.\"Templates\" ADD COLUMN IF NOT EXISTS \"SampleDataJson\" text NOT NULL DEFAULT '{}'",
+            "ALTER TABLE mininotify.\"Templates\" ADD COLUMN IF NOT EXISTS \"MediaUrls\" text NULL",
             "ALTER TABLE mininotify.\"Templates\" ADD COLUMN IF NOT EXISTS \"UpdatedAt\" timestamp NOT NULL DEFAULT now()",
             "ALTER TABLE mininotify.\"Notifications\" ADD COLUMN IF NOT EXISTS \"TemplateVersion\" integer NOT NULL DEFAULT 1",
             "ALTER TABLE mininotify.\"Notifications\" ADD COLUMN IF NOT EXISTS \"EventType\" text NULL",

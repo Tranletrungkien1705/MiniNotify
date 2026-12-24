@@ -1,6 +1,6 @@
 import React, { useCallback, useEffect, useMemo, useState } from 'react'
 import { Link, useNavigate, useParams } from 'react-router-dom'
-import { api, CHANNELS, fmtDateTime, fmtVnd, NSTATUS } from '../api'
+import { api, CAMPAIGN_STATUS, canRunCampaign, CHANNELS, fmtDateTime, fmtVnd, localInput, NSTATUS, uploadMedia } from '../api'
 import { Badge, Field, Flash, Icon, Modal } from '../components/Ui'
 import { useVinaPageExport } from '../vinacore-ui/index.js'
 
@@ -20,14 +20,21 @@ function isPdfMediaSrc(src = '') {
   return /^data:application\/pdf/i.test(s) || /\.pdf(\?|$)/i.test(s)
 }
 
+// Tệp cũ từng chỉ nằm trong trình duyệt này; đọc lại để lần lưu kế tiếp đưa lên máy chủ.
 function getTplMedia(key) {
   if (!key) return ''
   try { return localStorage.getItem(`mininotify_tpl_media_${String(key).toUpperCase()}`) || '' } catch { return '' }
 }
 
-function saveTplMedia(key, val) {
-  if (!key) return
-  try { localStorage.setItem(`mininotify_tpl_media_${String(key).toUpperCase()}`, String(val || '')) } catch (e) { console.warn('localStorage save failed:', e?.message) }
+
+async function storeInlineMedia(raw) {
+  const out = []
+  for (const src of splitMediaList(raw)) {
+    if (!src.startsWith('data:')) { out.push(src); continue }
+    const blob = await (await fetch(src)).blob()
+    out.push(await uploadMedia(new File([blob], `dinh-kem.${blob.type.split('/')[1]?.replace('jpeg', 'jpg').replace('svg+xml', 'svg') || 'png'}`, { type: blob.type })))
+  }
+  return out.join('\n')
 }
 
 const EMPTY_TEMPLATE = {
@@ -153,12 +160,14 @@ export function TemplateDetailPage() {
     try { return JSON.parse(EMPTY_TEMPLATE.sampleDataJson) } catch { return {} }
   })
   const [previewRes, setPreviewRes] = useState(null)
-  const [mediaUrls, setMediaUrls] = useState(() => getTplMedia(id || 'NEW'))
+  const [mediaUrls, setMediaUrls] = useState('')
+  const [uploading, setUploading] = useState(false)
   const [msg, setMsg] = useState(null)
 
   const loadTemplate = useCallback(async () => {
     if (isNew) {
       setF(EMPTY_TEMPLATE)
+      setMediaUrls('')
       setVersions([])
       setLoading(false)
       return
@@ -174,7 +183,7 @@ export function TemplateDetailPage() {
         return
       }
       setF({ ...found })
-      setMediaUrls(getTplMedia(found.code || found.id))
+      setMediaUrls(found.mediaUrls ?? getTplMedia(found.code || found.id))
       try { setVarValues(JSON.parse(found.sampleDataJson || '{}')) } catch { setVarValues({}) }
       const vr = await api.templateVersions(found.id).catch(() => ({ data: [] }))
       setVersions(vr.data || [])
@@ -253,6 +262,7 @@ export function TemplateDetailPage() {
       const r = await api.saveTemplate({
         ...f,
         channel: Number(f.channel),
+        mediaUrls: await storeInlineMedia(mediaUrls),
         sampleDataJson: JSON.stringify(varValues)
       })
       setMsg({ ok: true, text: r.data?.msg || 'Đã lưu mẫu thông báo.' })
@@ -387,28 +397,23 @@ export function TemplateDetailPage() {
                   <input
                     style={{ flex: 1, minWidth: 200 }}
                     value={mediaUrls}
-                    onChange={(e) => {
-                      setMediaUrls(e.target.value)
-                      saveTplMedia(f.code || f.id || 'NEW', e.target.value)
-                    }}
+                    onChange={(e) => setMediaUrls(e.target.value)}
                     placeholder="Dán URL Ảnh, Video MP4/WebM hoặc PDF (ngăn cách ; hoặc xuống dòng)..."
                   />
                   <label className="btn ghost sm" style={{ margin: 0, cursor: 'pointer' }}>
-                    + Chọn Ảnh / Video / PDF
+                    {uploading ? 'Đang tải lên…' : '+ Chọn Ảnh / Video / PDF'}
                     <input
                       type="file"
+                      disabled={uploading}
                       accept="image/*,video/mp4,video/webm,.pdf,application/pdf"
                       style={{ display: 'none' }}
                       onChange={(ev) => {
                         const file = ev.target.files?.[0]; ev.target.value = ''; if (!file) return
-                        const rd = new FileReader()
-                        rd.onload = () => {
-                          const v = String(rd.result || '')
-                          const next = mediaUrls ? `${mediaUrls}\n${v}` : v
-                          setMediaUrls(next)
-                          saveTplMedia(f.code || f.id || 'NEW', next)
-                        }
-                        rd.readAsDataURL(file)
+                        setUploading(true)
+                        uploadMedia(file)
+                          .then((url) => { setMediaUrls((m) => (m ? `${m}\n${url}` : url)); setMsg({ ok: true, text: `Đã tải ${file.name} lên. Bấm Lưu mẫu thông báo để giữ lại.` }) })
+                          .catch((e) => setMsg({ ok: false, text: e.message }))
+                          .finally(() => setUploading(false))
                       }}
                     />
                   </label>
@@ -549,7 +554,7 @@ export function CampaignDetailPage() {
       const [rc, rs, rn] = await Promise.all([
         api.campaigns(),
         api.audiences(),
-        api.notifications({ page: 1, pageSize: 100 })
+        api.notifications()
       ])
       const camps = rc.data?.items || rc.data || []
       const found = camps.find((c) => String(c.id) === String(id) || String(c.code).toLowerCase() === String(id).toLowerCase()) || null
@@ -560,11 +565,9 @@ export function CampaignDetailPage() {
       if (found) {
         const matched = notifs.filter(
           (n) =>
-            (found.id && n.campaignId === found.id) ||
-            (found.templateCode && String(n.template || '').toLowerCase() === String(found.templateCode).toLowerCase()) ||
-            (found.code && String(n.body || n.subject || '').toLowerCase().includes(String(found.code).toLowerCase()))
+            n.campaignId === found.id
         )
-        setNotifications(matched.length > 0 ? matched : notifs.slice(0, 15))
+        setNotifications(matched)
       }
     } catch (e) {
       setMsg({ ok: false, text: e.message })
@@ -637,7 +640,7 @@ export function CampaignDetailPage() {
 
   const target = Math.max(1, Number(campaign.totalTargetCount || 0))
   const sent = Number(campaign.sentCount || 0)
-  const delivered = Number(campaign.deliveredCount || Math.max(0, sent - Number(campaign.failedCount || 0)))
+  const delivered = Number(campaign.deliveredCount || 0)
   const failed = Number(campaign.failedCount || 0)
   const sentPct = Math.min(100, Math.round((sent / target) * 100))
   const deliveredPct = Math.min(100, Math.round((delivered / target) * 100))
@@ -657,29 +660,29 @@ export function CampaignDetailPage() {
             <div className="row" style={{ gap: 8, flexWrap: 'wrap' }}>
               <h1 className="card-title" style={{ margin: 0, fontSize: 19 }}>{campaign.name}</h1>
               <span className="badge primary">{campaign.channelText}</span>
-              <Badge text={campaign.status} css={statusCss(campaign.status)} />
+              <Badge text={CAMPAIGN_STATUS[campaign.status] || campaign.status} css={statusCss(campaign.status)} />
               {campaign.respectQuietHours && <span className="pill">NĐ 91 · Tránh 22h–07h</span>}
             </div>
           </div>
           <div className="row" style={{ gap: 6, flexWrap: 'wrap' }}>
             <button type="button" className="btn ghost sm" onClick={() => nav('/campaigns')}>← Danh sách Chiến dịch</button>
-            <button
+            {canRunCampaign(campaign) && <button
               type="button"
               className="btn ghost sm"
               onClick={() => {
-                setSchedTime(new Date(Date.now() + 3600000).toISOString().slice(0, 16))
+                setSchedTime(localInput(new Date(Date.now() + 3600000)))
                 setSchedQuiet(Boolean(campaign.respectQuietHours))
                 setSchedOpen(true)
               }}
             >
               Hẹn giờ
-            </button>
-            <button type="button" className="btn success sm" onClick={() => runAction(() => api.executeCampaign(campaign.id))}>Chạy ngay</button>
-            {campaign.status !== 'Paused' && campaign.status !== 'Completed' && (
+            </button>}
+            {canRunCampaign(campaign) && <button type="button" className="btn success sm" onClick={() => { if (confirm(`Gửi tin ngay cho ${campaign.totalTargetCount} người của chiến dịch ${campaign.code}?`)) runAction(() => api.executeCampaign(campaign.id)) }}>Chạy ngay</button>}
+            {['Scheduled', 'Running'].includes(campaign.status) && (
               <button type="button" className="btn ghost sm" onClick={() => runAction(() => api.pauseCampaign(campaign.id))}>Tạm dừng</button>
             )}
             {campaign.status !== 'Cancelled' && campaign.status !== 'Completed' && (
-              <button type="button" className="btn danger sm" onClick={() => runAction(() => api.cancelCampaign(campaign.id))}>Hủy chiến dịch</button>
+              <button type="button" className="btn danger sm" onClick={() => { if (confirm(`Hủy chiến dịch ${campaign.code}? Hủy rồi không chạy lại được.`)) runAction(() => api.cancelCampaign(campaign.id)) }}>Hủy chiến dịch</button>
             )}
           </div>
         </div>
@@ -710,7 +713,7 @@ export function CampaignDetailPage() {
             <h3 style={{ margin: '0 0 12px', fontSize: 14.5 }}>Chi phí Viễn thông &amp; Cấu hình</h3>
             <div className="dl" style={{ marginBottom: 0 }}>
               <div className="dl-item"><span className="k">Cước dự kiến</span><span className="v tnum"><strong>{fmtVnd(campaign.estimatedCostVnd)}</strong></span></div>
-              <div className="dl-item"><span className="k">Cước thực tế phát sinh</span><span className="v tnum"><strong style={{ color: 'var(--brand)' }}>{fmtVnd(campaign.actualCostVnd)}</strong></span></div>
+              <div className="dl-item"><span className="k">{notifications.some((n) => n.resultCode === 'SIM') ? 'Cước tạm tính, kênh chưa nối' : 'Cước thực tế phát sinh'}</span><span className="v tnum"><strong style={{ color: 'var(--brand)' }}>{fmtVnd(campaign.actualCostVnd)}</strong></span></div>
               <div className="dl-item"><span className="k">Mẫu tin áp dụng</span><span className="v mono">{campaign.templateCode || 'Custom'}</span></div>
               <div className="dl-item">
                 <span className="k">Phân khúc Audience</span>
@@ -719,10 +722,10 @@ export function CampaignDetailPage() {
                     <Link to={`/audiences/${segment.id}`} style={{ color: 'var(--brand)', fontWeight: 700, textDecoration: 'none' }}>
                       {segment.code} — {segment.name} ({segment.estimatedContacts}) →
                     </Link>
-                  ) : 'Mặc định (10 liên hệ gần nhất)'}
+                  ) : 'Chưa chọn nhóm khách nhận'}
                 </span>
               </div>
-              <div className="dl-item"><span className="k">Lịch chạy</span><span className="v">{campaign.scheduledAt ? fmtDateTime(campaign.scheduledAt) : 'Chạy tức thì'}</span></div>
+              <div className="dl-item"><span className="k">Lịch chạy</span><span className="v">{campaign.scheduledAt ? fmtDateTime(campaign.scheduledAt) : 'Chưa hẹn'}</span></div>
               <div className="dl-item"><span className="k">Bắt đầu / Hoàn tất</span><span className="v">{fmtDateTime(campaign.startedAt)} / {fmtDateTime(campaign.completedAt)}</span></div>
             </div>
           </div>
@@ -732,7 +735,7 @@ export function CampaignDetailPage() {
       {/* Notifications Log Table */}
       <div className="card">
         <div className="card-header">
-          <h2 className="card-title">Nhật ký Tin nhắn thuộc Chiến dịch / Mẫu {campaign.templateCode} ({notifications.length})</h2>
+          <h2 className="card-title">Tin đã gửi trong chiến dịch ({notifications.length})</h2>
         </div>
         <div className="table-wrap" data-no-row-detail="true">
           <table>
@@ -756,7 +759,7 @@ export function CampaignDetailPage() {
                   <td>
                     <Badge
                       text={n.statusText || NSTATUS[n.status] || String(n.status)}
-                      css={n.status === 2 ? 'success' : n.status === 3 ? 'danger' : n.status === 1 ? 'info' : 'secondary'}
+                      css={n.status === 2 ? 'success' : n.status === 3 ? 'danger' : n.status === 1 ? (n.resultCode === 'SIM' ? 'warning' : 'info') : 'secondary'}
                     />
                   </td>
                   <td className="muted tnum" style={{ fontSize: 12 }}>{fmtDateTime(n.createdAt)}</td>
@@ -886,6 +889,7 @@ export function AudienceDetailPage() {
   }
 
   const handleDeleteContact = async (cid) => {
+    if (!confirm('Xóa liên hệ này khỏi nhóm?')) return
     try {
       await api.deleteAudienceContact(cid)
       setMsg({ ok: true, text: 'Đã xóa liên hệ khỏi phân khúc.' })
