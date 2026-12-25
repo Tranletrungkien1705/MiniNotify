@@ -184,6 +184,7 @@ app.Use(async (ctx, next) =>
 
 app.UseAuthorization();
 app.Use(MiniNotify.Services.AccountGate.InvokeAsync);
+app.Use(MiniNotify.Services.SessionTenant.InvokeAsync);
 
 // Tạo, sửa, xóa, chuyển tổ chức và đổi khóa API chỉ dành cho quản trị viên.
 app.Use(async (ctx, next) =>
