@@ -183,6 +183,7 @@ app.Use(async (ctx, next) =>
 });
 
 app.UseAuthorization();
+app.Use(MiniNotify.Services.AccountGate.InvokeAsync);
 
 // Tạo, sửa, xóa, chuyển tổ chức và đổi khóa API chỉ dành cho quản trị viên.
 app.Use(async (ctx, next) =>
@@ -374,3 +375,5 @@ sealed class StartupSeedState
         }
     }
 }
+
+public partial class Program { }   // cho test dựng máy chủ thật
