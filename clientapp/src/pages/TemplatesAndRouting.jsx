@@ -1,3 +1,4 @@
+import {NotifySurface} from '../components/NotifySurface'
 import React, { useEffect, useMemo, useState } from 'react'
 import { useNavigate, useSearchParams } from 'react-router-dom'
 import { api, CHANNELS, fmtDateTime, fmtVnd } from '../api'
@@ -134,7 +135,7 @@ export function Templates() {
   }, [pageTab, paged.items, paged.totalCount, simVolume, simZnsShare, monthlySaving])
 
   return (
-    <>
+    <NotifySurface family="templates" label="Mẫu thông báo">
       <Flash msg={msg} />
       <div className="tabs">
         <button type="button" className={`tab-btn ${pageTab === 'templates' ? 'active' : ''}`} onClick={() => setPageTab('templates')}>
@@ -177,17 +178,17 @@ export function Templates() {
           </div>
 
           <div className="table-wrap">
-            <table>
-              <thead><tr><th>Nhà cung cấp / Cổng</th><th>Kênh</th><th>Loại tin / Phân hạng</th><th className="right">Đơn giá / tin</th><th>Mục tiêu phản hồi &amp; Cam kết</th><th>Ghi chú tối ưu</th></tr></thead>
-              <tbody>
+            <table role="table" data-mn-table="cards" data-no-row-detail="true" aria-label="Bảng tham chiếu cước">
+              <thead role="rowgroup"><tr role="row"><th role="columnheader" scope="col">Nhà cung cấp / Cổng</th><th role="columnheader" scope="col">Kênh</th><th role="columnheader" scope="col">Loại tin / Phân hạng</th><th className="right" role="columnheader" scope="col">Đơn giá / tin</th><th role="columnheader" scope="col">Mục tiêu phản hồi &amp; Cam kết</th><th role="columnheader" scope="col">Ghi chú tối ưu</th></tr></thead>
+              <tbody role="rowgroup">
                 {CARRIER_RATES.map((r, i) => (
-                  <tr key={i}>
-                    <td><strong>{r.carrier}</strong></td>
-                    <td><span className="badge primary">{r.channel}</span></td>
-                    <td>{r.tier}</td>
-                    <td className="right tnum" style={{ fontWeight: 700, color: r.unitVnd <= 300 ? 'var(--ok)' : 'var(--text)' }}>{fmtVnd(r.unitVnd)}</td>
-                    <td className="muted">{r.sla}</td>
-                    <td className="muted">{r.note}</td>
+                  <tr key={i} data-mn-record="true" role="row">
+                    <td data-label={"Nhà cung cấp / Cổng"} data-mn-first="true" role="cell"><strong>{r.carrier}</strong></td>
+                    <td data-label={"Kênh"} role="cell"><span className="badge primary">{r.channel}</span></td>
+                    <td data-label={"Loại tin / Phân hạng"} role="cell">{r.tier}</td>
+                    <td className="right tnum" style={{ fontWeight: 700, color: r.unitVnd <= 300 ? 'var(--ok)' : 'var(--text)' }} data-label={"Đơn giá / tin"} role="cell">{fmtVnd(r.unitVnd)}</td>
+                    <td className="muted" data-label={"Mục tiêu phản hồi & Cam kết"} role="cell">{r.sla}</td>
+                    <td className="muted" data-label={"Ghi chú tối ưu"} role="cell">{r.note}</td>
                   </tr>
                 ))}
               </tbody>
@@ -221,7 +222,7 @@ export function Templates() {
         </div>
 
         <div className="table-wrap" data-no-row-detail="true">
-          <table>
+          <table role="table" data-mn-table="cards" data-no-row-detail="true" aria-label="Danh mục mẫu">
             <colgroup>
               <col style={{ width: 175 }} />
               <col style={{ width: 220 }} />
@@ -232,20 +233,20 @@ export function Templates() {
               <col style={{ width: 105 }} />
               <col style={{ width: 110 }} />
             </colgroup>
-            <thead>
-              <tr><th>Mã mẫu</th><th>Tên mẫu</th><th>Kênh</th><th>Phân loại</th><th>Ver</th><th>Tiêu đề</th><th>Trạng thái</th><th className="right">Thao tác</th></tr>
+            <thead role="rowgroup">
+              <tr role="row"><th role="columnheader" scope="col">Mã mẫu</th><th role="columnheader" scope="col">Tên mẫu</th><th role="columnheader" scope="col">Kênh</th><th role="columnheader" scope="col">Phân loại</th><th role="columnheader" scope="col">Ver</th><th role="columnheader" scope="col">Tiêu đề</th><th role="columnheader" scope="col">Trạng thái</th><th className="right" role="columnheader" scope="col">Thao tác</th></tr>
             </thead>
-            <tbody>
+            <tbody role="rowgroup">
               {(paged.items || []).map(t => (
-                <tr key={t.id} className="clickable" onClick={() => nav(`/templates/${t.id}`)}>
-                  <td className="mono" style={{ fontWeight: 600 }}><span className="cell-ellipsis" title={t.code}>{t.code}</span></td>
-                  <td><span className="cell-ellipsis" title={t.name}><strong>{t.name}</strong></span></td>
-                  <td><span className="badge primary">{t.channelText}</span></td>
-                  <td><span className="pill">{t.category || 'Transactional'}</span></td>
-                  <td className="mono">v{t.version || 1}</td>
-                  <td className="muted"><span className="cell-ellipsis" title={t.subject || t.body}>{t.subject || t.body}</span></td>
-                  <td>{t.active ? <Badge text="Hoạt động" css="success" /> : <Badge text="Tạm tắt" css="secondary" />}</td>
-                  <td className="right" onClick={e => e.stopPropagation()}>
+                <tr key={t.id} className="clickable" onClick={() => nav(`/templates/${t.id}`)} data-mn-record="true" role="row">
+                  <td className="mono" style={{ fontWeight: 600 }} data-label={"Mã mẫu"} data-mn-first="true" role="cell"><span className="cell-ellipsis" title={t.code}>{t.code}</span></td>
+                  <td data-label={"Tên mẫu"} role="cell"><span className="cell-ellipsis" title={t.name}><strong>{t.name}</strong></span></td>
+                  <td data-label={"Kênh"} role="cell"><span className="badge primary">{t.channelText}</span></td>
+                  <td data-label={"Phân loại"} role="cell"><span className="pill">{t.category || 'Transactional'}</span></td>
+                  <td className="mono" data-label={"Ver"} role="cell">v{t.version || 1}</td>
+                  <td className="muted" data-label={"Tiêu đề"} role="cell"><span className="cell-ellipsis" title={t.subject || t.body}>{t.subject || t.body}</span></td>
+                  <td data-label={"Trạng thái"} role="cell">{t.active ? <Badge text="Hoạt động" css="success" /> : <Badge text="Tạm tắt" css="secondary" />}</td>
+                  <td className="right" onClick={e => e.stopPropagation()} data-label={"Thao tác"} data-mn-action="true" role="cell">
                     <div className="row" style={{ justifyContent: 'flex-end', gap: 5 }}>
                       <button type="button" className="btn ghost xs" onClick={() => nav(`/templates/${t.id}`)}>Biên tập</button>
                       <button type="button" className="btn gray xs" title="Xóa" onClick={e => remove(e, t)}><Icon name="trash" size={12} /></button>
@@ -253,7 +254,7 @@ export function Templates() {
                   </td>
                 </tr>
               ))}
-              {(paged.items || []).length === 0 && <tr><td colSpan={8} className="muted" style={{ padding: 20 }}>Chưa có mẫu thông báo phù hợp.</td></tr>}
+              {(paged.items || []).length === 0 && <tr role="row"><td colSpan={8} className="muted" style={{ padding: 20 }} role="cell">Chưa có mẫu thông báo phù hợp.</td></tr>}
             </tbody>
           </table>
         </div>
@@ -262,7 +263,7 @@ export function Templates() {
       </div>
       </>
       )}
-    </>
+    </NotifySurface>
   )
 }
 
@@ -341,7 +342,7 @@ export function RoutingRules() {
   }
 
   return (
-    <>
+    <NotifySurface family="routing" label="Luật định tuyến">
       <Flash msg={msg} />
       <div className="card">
         <div className="card-header">
@@ -364,7 +365,7 @@ export function RoutingRules() {
         </div>
 
         <div className="table-wrap">
-          <table>
+          <table role="table" data-mn-table="cards" data-no-row-detail="true" aria-label="Danh sách luật định tuyến">
             <colgroup>
               <col style={{ width: 145 }} />
               <col />
@@ -376,21 +377,21 @@ export function RoutingRules() {
               <col style={{ width: 92 }} />
               <col style={{ width: 52 }} />
             </colgroup>
-            <thead>
-              <tr><th>Mã luật</th><th>Tên luật</th><th>Event Type</th><th>Chính</th><th>Chuỗi Fallback</th><th className="right">Retry</th><th className="right">Giá Chính/FB</th><th>Trạng thái</th><th></th></tr>
+            <thead role="rowgroup">
+              <tr role="row"><th role="columnheader" scope="col">Mã luật</th><th role="columnheader" scope="col">Tên luật</th><th role="columnheader" scope="col">Event Type</th><th role="columnheader" scope="col">Chính</th><th role="columnheader" scope="col">Chuỗi Fallback</th><th className="right" role="columnheader" scope="col">Retry</th><th className="right" role="columnheader" scope="col">Giá Chính/FB</th><th role="columnheader" scope="col">Trạng thái</th><th role="columnheader" scope="col">Thao tác</th></tr>
             </thead>
-            <tbody>
+            <tbody role="rowgroup">
               {(paged.items || []).map(r => (
-                <tr key={r.id} className="clickable" onClick={() => setEdit({ ...r })}>
-                  <td className="mono" style={{ fontWeight: 600 }}>{r.code}</td>
-                  <td><span className="cell-ellipsis" title={r.name}><strong>{r.name}</strong></span></td>
-                  <td className="mono">{r.eventType}</td>
-                  <td><span className="badge primary">{r.primaryChannelText}</span></td>
-                  <td><span className="cell-ellipsis mono" title={r.fallbackChain}>{r.fallbackChain}</span></td>
-                  <td className="right tnum">{r.maxRetries}</td>
-                  <td className="right tnum">{fmtVnd(r.costPerPrimaryVnd)} / {fmtVnd(r.costPerFallbackVnd)}</td>
-                  <td>{r.active ? <Badge text="Hoạt động" css="success" /> : <Badge text="Tắt" css="secondary" />}</td>
-                  <td className="right">
+                <tr key={r.id} className="clickable" onClick={() => setEdit({ ...r })} data-mn-record="true" role="row">
+                  <td className="mono" style={{ fontWeight: 600 }} data-label={"Mã luật"} data-mn-first="true" role="cell">{r.code}</td>
+                  <td data-label={"Tên luật"} role="cell"><span className="cell-ellipsis" title={r.name}><strong>{r.name}</strong></span></td>
+                  <td className="mono" data-label={"Event Type"} role="cell">{r.eventType}</td>
+                  <td data-label={"Chính"} role="cell"><span className="badge primary">{r.primaryChannelText}</span></td>
+                  <td data-label={"Chuỗi Fallback"} role="cell"><span className="cell-ellipsis mono" title={r.fallbackChain}>{r.fallbackChain}</span></td>
+                  <td className="right tnum" data-label={"Retry"} role="cell">{r.maxRetries}</td>
+                  <td className="right tnum" data-label={"Giá Chính/FB"} role="cell">{fmtVnd(r.costPerPrimaryVnd)} / {fmtVnd(r.costPerFallbackVnd)}</td>
+                  <td data-label={"Trạng thái"} role="cell">{r.active ? <Badge text="Hoạt động" css="success" /> : <Badge text="Tắt" css="secondary" />}</td>
+                  <td className="right" data-label={"Thao tác"} data-mn-action="true" role="cell">
                     <button type="button" className="btn gray xs" title="Xóa" onClick={e => remove(e, r)}><Icon name="trash" size={12} /></button>
                   </td>
                 </tr>
@@ -430,6 +431,6 @@ export function RoutingRules() {
           </label>
         </Modal>
       )}
-    </>
+    </NotifySurface>
   )
 }
