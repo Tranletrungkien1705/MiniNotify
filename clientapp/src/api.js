@@ -24,18 +24,31 @@ function qs(params = {}) {
 }
 
 export async function downloadBlob(path, fallbackName, opts = {}) {
+  const isCurrent = typeof opts.isCurrent === 'function' ? opts.isCurrent : null
+  const requireOwner = () => { if (isCurrent && !isCurrent()) throw new Error('Màn hình hoặc bộ lọc đã thay đổi; không xuất tệp cũ.') }
+  requireOwner()
   const url = path.startsWith('/api/') ? path : base + path
   const res = await fetch(url, {
     credentials: 'same-origin',
     method: opts.method || 'GET',
+    ...(isCurrent ? { _vcRefreshRetried: true, redirect: 'error' } : {}),
     headers: opts.body ? { 'Content-Type': 'application/json', ...(opts.headers || {}) } : opts.headers,
     body: opts.body ? JSON.stringify(opts.body) : undefined
   })
+  requireOwner()
   if (!res.ok) {
     const txt = await res.text().catch(() => '')
     throw new Error(txt || `Lỗi xuất tệp (${res.status})`)
   }
   const blob = await res.blob()
+  requireOwner()
+  if (isCurrent && /\.(?:pdf|xlsx)$/i.test(fallbackName)) {
+    const bytes = new Uint8Array(await blob.slice(0, 5).arrayBuffer())
+    const pdf = bytes[0] === 37 && bytes[1] === 80 && bytes[2] === 68 && bytes[3] === 70 && bytes[4] === 45
+    const zip = bytes[0] === 80 && bytes[1] === 75 && bytes[2] === 3 && bytes[3] === 4
+    if (/\.pdf$/i.test(fallbackName) ? !pdf : !zip) throw new Error('Tệp trả về không đúng định dạng xuất yêu cầu.')
+    requireOwner()
+  }
   const cd = res.headers.get('Content-Disposition') || ''
   const m = /filename\*=UTF-8''([^;]+)|filename="?([^";]+)"?/i.exec(cd)
   const fileName = m ? decodeURIComponent(m[1] || m[2]) : fallbackName
@@ -64,10 +77,10 @@ export const api = {
     ? req(`/templates/${id}/preview`, { method: 'POST', body: b })
     : req('/templates/preview', { method: 'POST', body: b }),
 
-  notifications: (p = {}) => req(`/notifications${qs(p)}`),
-  deleteNotification: (id) => req(`/notifications/${id}`, { method: 'DELETE' }),
-  retry: (id) => req(`/notifications/${id}/retry`, { method: 'POST' }),
-  delivered: (id) => req(`/notifications/${id}/delivered`, { method: 'POST' }),
+  notifications: (p = {}, opts = undefined) => req(`/notifications${qs(p)}`, opts?.cache === 'no-store' ? { cache: 'no-store' } : {}),
+  deleteNotification: (id, opts = undefined) => req(`/notifications/${id}`, { method: 'DELETE', ...(opts?.confirmed === true ? { _vcRefreshRetried: true, redirect: 'error' } : {}) }),
+  retry: (id, opts = undefined) => req(`/notifications/${id}/retry`, { method: 'POST', ...(opts?.confirmed === true ? { _vcRefreshRetried: true, redirect: 'error' } : {}) }),
+  delivered: (id, opts = undefined) => req(`/notifications/${id}/delivered`, { method: 'POST', ...(opts?.confirmed === true ? { _vcRefreshRetried: true, redirect: 'error' } : {}) }),
 
   send: (b) => req('/send', { method: 'POST', body: b }),
   sendTemplate: (b) => req('/send-template', { method: 'POST', body: b }),
@@ -124,10 +137,10 @@ export const api = {
   dispatchWebhook: (b) => req('/webhooks/dispatch', { method: 'POST', body: b }),
   replayWebhook: (id) => req(`/webhooks/${id}/replay`, { method: 'POST' }),
 
-  exportNotificationsXlsx: (status, channel) =>
-    downloadBlob(`/export/notifications.xlsx${qs({ status, channel })}`, 'thong-bao-da-kenh.xlsx'),
-  exportNotificationsPdf: (status, channel) =>
-    downloadBlob(`/export/notifications.pdf${qs({ status, channel })}`, 'bao-cao-thong-bao.pdf'),
+  exportNotificationsXlsx: (status, channel, opts = undefined) =>
+    downloadBlob(`/export/notifications.xlsx${qs({ status, channel })}`, 'thong-bao-da-kenh.xlsx', typeof opts?.isCurrent === 'function' ? { isCurrent: opts.isCurrent } : {}),
+  exportNotificationsPdf: (status, channel, opts = undefined) =>
+    downloadBlob(`/export/notifications.pdf${qs({ status, channel })}`, 'bao-cao-thong-bao.pdf', typeof opts?.isCurrent === 'function' ? { isCurrent: opts.isCurrent } : {}),
   exportBiXlsx: () => downloadBlob('/export/bi.xlsx', 'MiniNotify-BI.xlsx'),
   exportBiPdf: () => downloadBlob('/export/bi.pdf', 'MiniNotify-BI.pdf'),
   exportTableXlsx: (payload) => downloadBlob('/export/table.xlsx', payload?.fileName || 'du-lieu.xlsx', { method: 'POST', body: payload }),
