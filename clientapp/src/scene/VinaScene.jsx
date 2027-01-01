@@ -1,8 +1,9 @@
 // Lazy 3D scene for a dashboard. Source: harness/scene-kit. The page works without it: no WebGL = the area stays empty.
 import React, { useEffect, useRef, useState } from 'react';
 import './vinaScene.css';
+import { suiteMotionSnapshot, useSuiteMotionPolicy } from '../components/suiteMotion.jsx';
 
-const level = () => document.documentElement.getAttribute('data-vm') || 'on';
+const level = () => (suiteMotionSnapshot() & 2) ? (document.documentElement.getAttribute('data-vm') || 'on') : 'off';
 
 /** load: () => import('./vault.js') (module with build()); data: passed to setData; items: [{ label, note }] in the order of userData.i */
 export function VinaScene({ load, data, items = [], onPick, label, className = '' }) {
@@ -12,6 +13,7 @@ export function VinaScene({ load, data, items = [], onPick, label, className = '
   latest.current = { data, onPick };
   const [ready, setReady] = useState(false);
   const [on, setOn] = useState(-1);
+  const motionPolicy = useSuiteMotionPolicy();
 
   useEffect(() => {
     let gone = false;
@@ -25,6 +27,7 @@ export function VinaScene({ load, data, items = [], onPick, label, className = '
     return () => { gone = true; clearTimeout(id); attr.disconnect(); stage.current?.stop(); stage.current = null; };
   }, []); // eslint-disable-line react-hooks/exhaustive-deps
   useEffect(() => { stage.current?.setData(data); }, [data]);
+  useEffect(() => { stage.current?.setLevel(level()); }, [motionPolicy]);
 
   const focus = (i) => { setOn(i); stage.current?.focus(i); };
   const now = items[on];

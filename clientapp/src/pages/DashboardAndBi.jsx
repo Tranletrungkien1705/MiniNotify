@@ -2,6 +2,7 @@ import React, { useEffect, useMemo, useRef, useState } from 'react'
 import { useNavigate } from 'react-router-dom'
 import { api, CHANNELS, fmtDateTime, fmtVnd } from '../api'
 import { Badge, Flash, Icon } from '../components/Ui'
+import { SuitePendingStage } from '../components/suiteMotion.jsx'
 import { useVinaPageExport } from '../vinacore-ui/index.js'
 import { VinaScene } from '../scene/VinaScene.jsx'
 import { NotificationDetailDrawer } from './NotificationsAndDlq'
@@ -19,7 +20,7 @@ const nf = new Intl.NumberFormat('vi-VN')
 function Block({ of, state, retry, height = 90, children }) {
   const broken = of.filter((k) => state.failed[k])
   if (broken.length) return <p className="tl-failed" role="alert">Không tải được phần này. <button type="button" onClick={() => broken.forEach(retry)}>Thử lại</button></p>
-  if (of.some((k) => !state.data[k])) return <div className="tl-skel" style={{ height }} role="status" aria-label="Đang tải" />
+  if (of.some((k) => !state.data[k])) return <div className="notify-block-wait" style={{ height }}><SuitePendingStage compact scene="signal" label="Đang tải số liệu" className="notify-signal-wait" /></div>
   return children()
 }
 
@@ -174,7 +175,7 @@ export function BiReports() {
   }, [])
 
   if (err) return <Flash msg={{ ok: false, text: err }} />
-  if (!bi) return <div className="card muted">Đang tổng hợp báo cáo Delivery & Cost BI…</div>
+  if (!bi) return <SuitePendingStage scene="signal" label="Đang tổng hợp báo cáo Delivery & Cost BI…" className="notify-pending" />
 
   const maxCost = Math.max(1, ...bi.byChannel.map(c => Number(c.totalCostVnd || 0)))
 

@@ -1,0 +1,60 @@
+/* MiniNotify signal desk: petrol, sea glass and a warm operational signal.
+   Existing timeline and all native workload controls remain in place. */
+.notify-motion-root[data-suite-motion-root], .notify-pending, .notify-signal-wait {
+ --suite-chrome:#123b3b; --suite-chrome-ink:#ecf9f6; --suite-hover:#245553;
+ --suite-rim:#729b94; --suite-focus:#ffcf89; --suite-focus-light:#075b55; --suite-press:#83c7bb;
+ --suite-sheen:rgba(162,230,218,.20); --suite-action-sheen:rgba(16,120,109,.13);
+ --suite-paper:#f4faf8; --suite-ink:#163b38; --suite-muted:#46635f; --suite-line:#c5dad5;
+ --suite-wait-track:#a9cac2; --suite-wait-accent:#217d70; --suite-boot-background:linear-gradient(145deg,#071e22,#123b3b);
+ --suite-boot-ink:#ecf9f6; --suite-boot-rim:#739e97; --suite-boot-accent:#ffcf89; --suite-boot-muted:#d0e9e4;
+}
+.notify-motion-root .notify-block-wait {margin-top:10px; min-width:0}
+.notify-motion-root .notify-signal-wait {height:100%;min-height:0;padding:16px 12px;place-items:start;background:rgba(143,214,203,.09);color:#d9f5ef;--suite-muted:#c7e4df;--suite-wait-track:#639b90;--suite-wait-accent:#ffcf89;border-inline-start:1px solid #5a968d}
+.notify-motion-root .notify-signal-wait .suite-wait__copy p {margin:0}
+.notify-motion-root .tl-sky {top:var(--suite-chrome-height,56px);height:calc(100vh - var(--suite-chrome-height,56px))}
+.notify-motion-root .tl-axis {margin-block-start:calc(var(--suite-chrome-height,56px) - 100vh)}
+html body .notify-motion-root .vsky-topbar :is(.vc-top-btn,.vc-org-select) {background:#234e4b;color:var(--suite-chrome-ink);border-color:#90b0a9}
+html body .notify-motion-root .vsky-topbar .vc-top-btn:is(:hover,:focus-visible) {background:var(--suite-hover);color:var(--suite-chrome-ink)}
+.notify-motion-root .notify-user-label {min-width:0;overflow:hidden;text-overflow:ellipsis}
+.notify-motion-root .notify-user-glyph {display:none}
+.notify-motion-root :is(.tl-link,.tl-todo button,.tl-list button,.vs-keys button,.btn):not(:disabled):focus-visible {outline:2px solid var(--suite-focus-light);outline-offset:3px}
+.notify-motion-root .tl :is(.tl-link,.tl-todo button,.tl-list button,.vs-keys button,.btn):not(:disabled):focus-visible {outline-color:var(--suite-focus)}
+.notify-motion-root[data-notify-motion="off"] :is(.tl-skel,.vs canvas,.tl-link,.tl-todo button,.tl-list button,.btn) {animation:none!important;transition:none!important}
+@media(hover:hover) and (pointer:fine) and (prefers-reduced-motion:no-preference) {
+ .notify-motion-root[data-notify-motion="on"] :is(.tl-link,.tl-todo button,.tl-list button,.vs-keys button,.vc-top-btn,.btn):not(:disabled):not([aria-disabled="true"]):hover {background-image:radial-gradient(ellipse 110px 52px at var(--suite-x,50%) var(--suite-y,50%),rgba(112,205,189,.18),transparent)}
+}
+/* Native channel keyboard controls are also visible when the scene is unavailable. */
+.notify-motion-root[data-notify-motion="off"] .tl-scene .vs-keys,
+.notify-motion-root .tl-scene:not(.is-ready) .vs-keys {position:absolute;inset:auto 12px 12px auto;width:auto;max-width:45%;height:auto;clip-path:none;overflow:visible;display:flex;flex-wrap:wrap;gap:6px;z-index:2}
+.notify-motion-root .tl-scene .vs-keys button {min-height:44px;padding:8px 12px;border:1px solid #6caaa0;background:#173d3d;color:#e4f5f1;border-radius:7px;font:inherit}
+@media(max-width:900px) {
+ html body .notify-motion-root .vsky-topbar :is(.vc-top-btn,.vc-org-select,.vsky-dd-item) {min-height:44px;touch-action:manipulation}
+ .notify-motion-root :is(.vc-subbar .btn,.vc-subbar select,.tl-link,.tl-todo button,.tl-list button) {min-height:44px;touch-action:manipulation}
+ .notify-motion-root .vc-subbar > .row {min-width:0;max-width:100%;flex-wrap:wrap}
+ .notify-motion-root .vc-subbar select {max-width:100%;min-width:0}
+}
+@media(max-width:860px) {
+ .notify-motion-root .tl-sky {top:0;height:clamp(220px,36vh,340px);min-height:0}
+ .notify-motion-root .tl .tl-scene {min-height:0}
+ .notify-motion-root .tl-axis {margin-block-start:0}
+ .notify-motion-root .tl-scene .vs-keys {position:absolute;inset:auto 10px 8px;width:auto;max-width:none;height:auto;clip-path:none;overflow:visible;display:flex;gap:5px;flex-wrap:wrap;z-index:2}
+ .notify-motion-root .tl .tl-scene .vs-now {bottom:auto;top:10px}
+ .notify-motion-root .tl-actions {flex-wrap:wrap;gap:12px}
+}
+@media(max-width:640px) {
+ html body .notify-motion-root[data-suite-motion-root] .vsky-topbar-left {width:100%;box-sizing:border-box;padding-inline-end:100px;min-height:44px}
+ html body .notify-motion-root .vsky-brand-cluster {width:100%;min-width:0}
+ html body .notify-motion-root .vsky-brand {min-width:44px;overflow:hidden}
+ html body .notify-motion-root .vsky-brand-sub {display:none}
+ html body .notify-motion-root .vsky-topbar-right {position:static;gap:3px 5px;min-height:44px}
+ html body .notify-motion-root .vsky-topbar-right :is(.notify-user-btn,.notify-logout-btn) {display:inline-flex!important;position:absolute;top:4px;width:44px;min-width:44px;max-width:44px;height:44px;min-height:44px;padding:0;margin:0;justify-content:center;align-items:center}
+ html body .notify-motion-root .vsky-topbar-right .notify-user-btn {right:calc(max(10px,env(safe-area-inset-right)) + 48px)}
+ html body .notify-motion-root .vsky-topbar-right .notify-logout-btn {right:max(10px,env(safe-area-inset-right))}
+ html body .notify-motion-root .notify-user-label {display:none}
+ html body .notify-motion-root .notify-user-glyph {display:inline-flex}
+ html body .notify-motion-root .vsky-topbar-right .vc-org-select {display:inline-block!important;min-height:44px;min-width:100px;max-width:100%;width:auto}
+ html body .notify-motion-root .vsky-topbar-right .notify-search-btn {display:inline-flex!important;width:44px;min-width:44px;height:44px;padding:0;justify-content:center}
+ html body .notify-motion-root .vsky-topbar :is(.vint-trigger-btn,.vrbac-btn) {min-width:44px;min-height:44px;width:44px;padding:0;justify-content:center}
+ html body .notify-motion-root .vsky-topbar :is(.vint-trigger-label,.vrbac-btn-label) {display:none}
+}
+@media(prefers-reduced-motion:reduce) {.notify-motion-root :is(.vs canvas,.tl-skel,.btn) {animation:none!important;transition:none!important}}

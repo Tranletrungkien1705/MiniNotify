@@ -1,4 +1,5 @@
 import React, { useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react'
+import { SuitePendingStage } from '../components/suiteMotion.jsx'
 import { useLocation, useSearchParams } from 'react-router-dom'
 import { api, CHANNELS, NSTATUS, fmtDateTime, fmtVnd, parseLogs } from '../api'
 import { Badge, Drawer, Field, Flash, Icon, Modal, Pager } from '../components/Ui'
@@ -405,7 +406,7 @@ export function Notifications() {
                   </td>
                 </tr>
               ))}
-              {!paged && <tr><td colSpan={8} className="outbox-state" role="status">{currentReadError ? <><strong>Không tải được nhật ký.</strong><p>{currentReadError}</p><button type="button" className="btn ghost" onClick={load}>Thử lại</button></> : 'Đang đọc nhật ký theo bộ lọc…'}</td></tr>}
+              {!paged && <tr><td colSpan={8} className="outbox-state" role="status">{currentReadError ? <><strong>Không tải được nhật ký.</strong><p>{currentReadError}</p><button type="button" className="btn ghost" onClick={load}>Thử lại</button></> : <SuitePendingStage compact announce={false} scene="signal" label="Đang đọc nhật ký theo bộ lọc…" className="notify-pending" />}</td></tr>}
               {paged && paged.items.length === 0 && <tr><td colSpan={8} className="outbox-state" role="status">Chưa có thông báo phù hợp trong phạm vi dữ liệu đã đọc.</td></tr>}
             </tbody>
           </table>

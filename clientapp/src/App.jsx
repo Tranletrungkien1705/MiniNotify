@@ -2,6 +2,8 @@ import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { Routes, Route, Outlet, useLocation, useNavigate } from 'react-router-dom'
 import { api } from './api'
 import { Icon, Modal } from './components/Ui'
+import { SuitePendingStage, useSuiteChrome, useSuiteMotionPolicy } from './components/suiteMotion.jsx'
+import './components/notifyMotion.css'
 import { VinaNotifBell, VinaRowDetailHost, VinaCopilotDrawer, VinaPageExportProvider, useVinaPageExportContext, VinaLanguageSwitcher, VinaSkyTopbar } from './vinacore-ui/index.js'
 import { Dashboard, BiReports } from './pages/DashboardAndBi'
 import { Notifications, DlqWorkbench } from './pages/NotificationsAndDlq'
@@ -51,6 +53,12 @@ const MODULES = [
 ]
 
 const ALL_SUBS = MODULES.flatMap(m => m.subs)
+
+function NotifyMotionChrome({ children }) {
+  const ref = useSuiteChrome()
+  const policy = useSuiteMotionPolicy()
+  return <div className="vsky-shell notify-motion-root" ref={ref} data-suite-motion-root="" data-notify-motion={(policy & 2) ? "on" : "off"}>{children}</div>
+}
 
 function Layout({ orgState, reloadOrgs }) {
   const loc = useLocation()
@@ -262,9 +270,7 @@ function Layout({ orgState, reloadOrgs }) {
 
   if (!session.checked || (!session.authenticated && (!ssoError || ssoRetrying))) {
     return (
-      <div style={{ minHeight: '100dvh', display: 'grid', placeItems: 'center', background: '#0f172a', color: '#e2e8f0', padding: 24, textAlign: 'center' }}>
-        <div>Đang đồng bộ phiên đăng nhập tập trung MiniSSO...</div>
-      </div>
+      <SuitePendingStage full brand="MiniNotify" scene="session" className="notify-pending" label="Đang đồng bộ phiên đăng nhập tập trung MiniSSO..." />
     )
   }
 
@@ -283,7 +289,7 @@ function Layout({ orgState, reloadOrgs }) {
   }
 
   return (
-    <div className="vsky-shell">
+    <NotifyMotionChrome>
       <VinaRowDetailHost />
       <VinaSkyTopbar
         brandName="MiniNotify"
@@ -306,15 +312,16 @@ function Layout({ orgState, reloadOrgs }) {
                 {orgState.items.map(o => <option key={o.id} value={o.id}>{o.name}</option>)}
               </select>
             )}
-            <button type="button" className="vc-top-btn" onClick={() => { setCmdOpen(true); setCmdQ('') }} title="Tìm nhanh (Ctrl+K)">
+            <button type="button" className="vc-top-btn notify-search-btn" onClick={() => { setCmdOpen(true); setCmdQ('') }} title="Tìm nhanh (Ctrl+K)">
               <Icon name="search" size={13} /> <span className="vc-kbd">Ctrl+K</span>
             </button>
             <VinaNotifBell />
             <VinaLanguageSwitcher />
-            <button type="button" className="vc-top-btn vc-user-btn" onClick={() => setSessionModalOpen(true)}>
-              {session.tenant ? `[${session.tenant}] ` : ''}{session.name || session.email || 'Tài khoản'}
+            <button type="button" className="vc-top-btn vc-user-btn notify-user-btn" onClick={() => setSessionModalOpen(true)} aria-label="Tài khoản và tổ chức">
+              <span className="notify-user-glyph" aria-hidden="true"><Icon name="org" size={17} /></span>
+              <span className="notify-user-label">{session.tenant ? `[${session.tenant}] ` : ''}{session.name || session.email || 'Tài khoản'}</span>
             </button>
-            <button type="button" className="vc-top-btn" onClick={handleLogout} title="Đăng xuất">
+            <button type="button" className="vc-top-btn notify-logout-btn" onClick={handleLogout} title="Đăng xuất">
               <Icon name="logout" size={14} /> <span className="vc-hide-xs">Đăng xuất</span>
             </button>
           </>
@@ -443,7 +450,7 @@ function Layout({ orgState, reloadOrgs }) {
           </div>
         </div>
       )}
-    </div>
+    </NotifyMotionChrome>
   )
 }
 

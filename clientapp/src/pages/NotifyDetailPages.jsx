@@ -1,4 +1,5 @@
 import React, { useCallback, useEffect, useMemo, useState } from 'react'
+import { SuitePendingStage } from '../components/suiteMotion.jsx'
 import { Link, useNavigate, useParams } from 'react-router-dom'
 import { api, CAMPAIGN_STATUS, canRunCampaign, CHANNELS, fmtDateTime, fmtVnd, localInput, NSTATUS, uploadMedia } from '../api'
 import { Badge, Field, Flash, Icon, Modal } from '../components/Ui'
@@ -301,7 +302,7 @@ export function TemplateDetailPage() {
   const renderedSubject = previewRes?.renderedSubject ?? interpolateLocal(f.subject, varValues)
   const renderedBody = previewRes?.renderedBody ?? interpolateLocal(f.body, varValues)
 
-  if (loading) return <div className="card">Đang tải mẫu thông báo...</div>
+  if (loading) return <SuitePendingStage scene="signal" className="notify-pending" label="Đang tải mẫu thông báo..." />
 
   return (
     <>
@@ -628,7 +629,7 @@ export function CampaignDetailPage() {
     })
   }, [campaign, notifications, id])
 
-  if (loading && !campaign) return <div className="card">Đang tải chi tiết chiến dịch #{id}...</div>
+  if (loading && !campaign) return <SuitePendingStage scene="signal" className="notify-pending" label={`Đang tải chi tiết chiến dịch #${id}...`} />
   if (!campaign) {
     return (
       <div className="card">
@@ -899,7 +900,7 @@ export function AudienceDetailPage() {
     }
   }
 
-  if (loading && !segment) return <div className="card">Đang tải phân khúc Audience #{id}...</div>
+  if (loading && !segment) return <SuitePendingStage scene="signal" className="notify-pending" label={`Đang tải phân khúc Audience #${id}...`} />
   if (!segment) {
     return (
       <div className="card">
